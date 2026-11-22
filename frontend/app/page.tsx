@@ -364,7 +364,7 @@ export default function Home() {
               <div className="flex flex-wrap items-center gap-3.5 pt-1">
                 {/* Google Play / SClaim Go Download Button */}
                 <a
-                  href="https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/5fef7f9d-cecd-46d3-9191-3e6ccf35841d"
+                  href="https://github.com/gayathra45/Sanasa-Insurance-Vehicle-Damage-Claiming-System/releases/latest/download/Sanasa-SClaim-Go.apk"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-3 px-6 py-3 rounded-full bg-slate-950 hover:bg-slate-800 text-white transition-all duration-200 shadow-md hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 active:scale-95 no-underline group"

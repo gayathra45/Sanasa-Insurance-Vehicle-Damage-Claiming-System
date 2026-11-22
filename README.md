@@ -5,17 +5,21 @@
 
 <br/>
 
+[![Build Sanasa SClaim Go APK](https://github.com/gayathra45/Sanasa-Insurance-Vehicle-Damage-Claiming-System/actions/workflows/build-mobile-apk.yml/badge.svg)](https://github.com/gayathra45/Sanasa-Insurance-Vehicle-Damage-Claiming-System/actions/workflows/build-mobile-apk.yml)
+
+<br/>
+
 <!-- Modern Call-To-Action Button Pills -->
 <p align="center">
   <a href="https://sanasa-insurance-vehicle-damage-cla.vercel.app/" target="_blank">
     <img src="https://img.shields.io/badge/🚀_LAUNCH_WEB_PORTAL-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Launch Web Portal" />
   </a>
   &nbsp;
-  <a href="https://expo.dev/artifacts/eas/s4TXp2v686487RuygP7EmwNWwfV59IdjhFDWxos-REQ.apk" target="_blank">
+  <a href="https://github.com/gayathra45/Sanasa-Insurance-Vehicle-Damage-Claiming-System/releases/latest/download/Sanasa-SClaim-Go.apk" target="_blank">
     <img src="https://img.shields.io/badge/📱_DOWNLOAD_SCLAIM_GO_APK-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download SClaim Go APK" />
   </a>
   &nbsp;
-  <a href="https://expo.dev/artifacts/eas/9MZiZQmaqUOeg9vAiVoMKB-lYP_PA3yLlkIsk6k2anA.apk" target="_blank">
+  <a href="https://github.com/gayathra45/SNFC-App/releases/latest/download/Sanasa-NFC-Writer.apk" target="_blank">
     <img src="https://img.shields.io/badge/💳_DOWNLOAD_S--NFC_WRITER_APK-3b82f6?style=for-the-badge&logo=nfc&logoColor=white" alt="Download S-NFC Writer APK" />
   </a>
   &nbsp;

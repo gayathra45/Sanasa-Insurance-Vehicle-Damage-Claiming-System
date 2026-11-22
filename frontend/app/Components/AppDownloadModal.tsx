@@ -17,8 +17,8 @@ interface AppDownloadModalProps {
   portalType?: "all" | "policyholder" | "agent";
 }
 
-const EXPO_BUILD_URL =
-  "https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/5fef7f9d-cecd-46d3-9191-3e6ccf35841d";
+const SCLAIM_GO_APK_URL =
+  "https://github.com/gayathra45/Sanasa-Insurance-Vehicle-Damage-Claiming-System/releases/latest/download/Sanasa-SClaim-Go.apk";
 
 const modalTranslations = {
   en: {
@@ -178,7 +178,7 @@ export default function AppDownloadModal({
 
               {/* Single Official Google Play Button */}
               <a
-                href={EXPO_BUILD_URL}
+                href={SCLAIM_GO_APK_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full inline-flex items-center justify-center sm:justify-start gap-3.5 px-5 py-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white transition-all duration-200 shadow-md hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 active:scale-95 no-underline group"

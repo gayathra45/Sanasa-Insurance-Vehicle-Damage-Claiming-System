@@ -568,7 +568,7 @@ export default function ThirdPartyDriverPortalPage() {
   const [activeTab, setActiveTab] = useState<TabType>("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Mobile app vs Web preview detection
-  const SCLAIM_GO_APK_URL = "https://expo.dev/artifacts/eas/s4TXp2v686487RuygP7EmwNWwfV59IdjhFDWxos-REQ.apk";
+  const SCLAIM_GO_APK_URL = "https://github.com/gayathra45/Sanasa-Insurance-Vehicle-Damage-Claiming-System/releases/latest/download/Sanasa-SClaim-Go.apk";
   const [showMobileAppPrompt, setShowMobileAppPrompt] = useState(false);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
@@ -2002,7 +2002,7 @@ export default function ThirdPartyDriverPortalPage() {
                       <span>Opening SClaim Go APK Download...</span>
                     </div>
                     <p className="text-slate-600 text-[11px] leading-relaxed">
-                      App not detected on your device. We are directing you to the official Sanasa Expo APK download page.
+                      App not detected on your device. We are directing you to the official Sanasa SClaim Go APK download page.
                     </p>
                     <a
                       href={SCLAIM_GO_APK_URL}
@@ -2011,7 +2011,7 @@ export default function ThirdPartyDriverPortalPage() {
                       className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-[#0284c7] hover:bg-sky-700 text-white font-bold text-xs no-underline shadow-xs transition-colors"
                     >
                       <HugeiconsIcon icon={Download01Icon} className="w-3.5 h-3.5" />
-                      <span>Download SClaim Go APK (Expo)</span>
+                      <span>Download SClaim Go APK</span>
                     </a>
                   </div>
                 )}
