@@ -2,6 +2,13 @@ import express from "express";
 import SmsLog from "../models/sms_log.model.js";
 import SmsSetting from "../models/sms_setting.model.js";
 import { sendSms, checkSmsBatchStatus, normalizeSriLankanPhone } from "../services/smsService.js";
+import {
+  verifyTextBeeWebhookSignature,
+  checkSenderRateLimit,
+  parseSanasaCommand,
+  verifyVehicleInsurance,
+  formatVerificationReply
+} from "../services/smsVerificationService.js";
 
 const router = express.Router();
 
@@ -223,6 +230,135 @@ router.get("/status/:smsBatchId", async (req, res) => {
     return res.json(result);
   } catch (err) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/sms/incoming
+ * TextBee incoming SMS webhook receiver for automated SANASA vehicle insurance verification.
+ *
+ * Security & Privacy guarantees:
+ * 1. Verifies TextBee HMAC-SHA256 signature (X-Textbee-Signature: t=<ts>,v1=<sig>)
+ * 2. Early-ignores all personal/unrelated SMS not starting with "SANASA" (no DB query, no log, no reply)
+ * 3. Validates sender phone number and applies per-sender rate limiting
+ * 4. Deduplicates retried webhooks via TextBee idempotencyKey / smsId in SmsLog
+ * 5. Never exposes sensitive policyholder data (NIC, address, name, documents) in replies
+ */
+router.post("/incoming", async (req, res) => {
+  try {
+    // 1. Verify TextBee webhook HMAC-SHA256 signature
+    const webhookSecret = process.env.TEXTBEE_WEBHOOK_SECRET;
+    const signatureHeader = req.headers["x-textbee-signature"];
+    const rawBody = typeof req.rawBody === "string" ? req.rawBody : JSON.stringify(req.body || {});
+
+    const sigCheck = verifyTextBeeWebhookSignature(rawBody, signatureHeader, webhookSecret);
+    if (!sigCheck.valid) {
+      return res.status(401).json({
+        received: false,
+        error: "Unauthorized webhook request."
+      });
+    }
+
+    const payload = req.body || {};
+
+    // 2. Ensure this is an incoming SMS event (TextBee sends webhookEvent: "MESSAGE_RECEIVED")
+    const webhookEvent = String(payload.webhookEvent || "").toUpperCase();
+    if (webhookEvent && webhookEvent !== "MESSAGE_RECEIVED") {
+      return res.status(200).json({ received: true, ignored: true });
+    }
+
+    // 3. Optional device ID verification when configured
+    const configuredDeviceId = (process.env.TEXTBEE_DEVICE_ID || "").trim();
+    const incomingDeviceId = typeof payload.deviceId === "string" ? payload.deviceId.trim() : "";
+    if (configuredDeviceId && incomingDeviceId && incomingDeviceId !== configuredDeviceId) {
+      return res.status(200).json({ received: true, ignored: true });
+    }
+
+    // 4. Extract TextBee payload fields
+    const rawSender = typeof payload.sender === "string" ? payload.sender.trim() : "";
+    const rawMessage = typeof payload.message === "string" ? payload.message : "";
+    const smsId = typeof payload.smsId === "string" ? payload.smsId.trim() : "";
+    const incomingIdempotencyKey =
+      typeof payload.idempotencyKey === "string" ? payload.idempotencyKey.trim() : "";
+
+    // 5. EARLY PRIVACY FILTER: Ignore all personal / non-SANASA SMS immediately
+    //    Do NOT search MongoDB, do NOT reply, do NOT store or log message content.
+    const parsed = parseSanasaCommand(rawMessage);
+    if (!parsed.isSanasaCommand) {
+      return res.status(200).json({ received: true, ignored: true });
+    }
+
+    // 6. Validate sender phone number
+    const phoneCheck = normalizeSriLankanPhone(rawSender);
+    if (!phoneCheck.isValid) {
+      return res.status(200).json({ received: true, ignored: true, reason: "invalid_sender" });
+    }
+    const normalizedSender = phoneCheck.normalized;
+
+    // 7. Duplicate webhook protection using TextBee idempotencyKey or smsId
+    const dedupKey = incomingIdempotencyKey
+      ? `sms_verify_${incomingIdempotencyKey}`
+      : smsId
+      ? `sms_verify_sms_${smsId}`
+      : null;
+
+    if (dedupKey) {
+      const existing = await SmsLog.findOne({ idempotencyKey: dedupKey }).lean();
+      if (existing && (existing.status === "sent" || existing.status === "delivered")) {
+        return res.status(200).json({ received: true, duplicate: true });
+      }
+    }
+
+    // 8. Per-sender rate limiting (prevents repeated abuse without triggering TextBee retry storm)
+    const rateCheck = checkSenderRateLimit(normalizedSender);
+    if (!rateCheck.allowed) {
+      return res.status(200).json({
+        received: true,
+        rateLimited: true,
+        retryAfterSeconds: rateCheck.retryAfterSeconds
+      });
+    }
+
+    // 9. Perform MongoDB verification (or return format instructions for invalid SANASA command)
+    let verificationResult;
+    if (!parsed.isValidFormat) {
+      verificationResult = { status: "INVALID_FORMAT" };
+    } else {
+      verificationResult = await verifyVehicleInsurance(parsed);
+    }
+
+    const replyMessage = formatVerificationReply(verificationResult);
+
+    // 10. Send automated SMS reply via existing TextBee integration
+    const sendResult = await sendSms({
+      phone: normalizedSender,
+      message: replyMessage,
+      claimNumber: verificationResult.vehicleNumber || "SMS-VERIFY",
+      eventType: "sms_insurance_verification",
+      categoryKey: "verification",
+      recipientType: "General",
+      recipientName: "Public SMS Inquiry",
+      idempotencyKey: dedupKey || `sms_verify_${normalizedSender}_${Date.now()}`
+    });
+
+    if (!sendResult.success && !sendResult.duplicate) {
+      // Return 500 only on transient provider failure so TextBee can safely retry using the same idempotencyKey
+      return res.status(500).json({
+        received: true,
+        processed: false,
+        error: "Failed to dispatch verification SMS reply."
+      });
+    }
+
+    return res.status(200).json({
+      received: true,
+      processed: true,
+      status: verificationResult.status,
+      duplicate: Boolean(sendResult.duplicate)
+    });
+  } catch (err) {
+    console.error("POST /api/sms/incoming error:", err.message);
+    return res.status(500).json({ received: false, error: "Internal processing error." });
   }
 });
 

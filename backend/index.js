@@ -59,8 +59,15 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Increase payload size limit to support base64 image uploads
-app.use(express.json({ limit: "50mb" }));
+// Increase payload size limit to support base64 image uploads and preserve rawBody for webhook HMAC verification
+app.use(express.json({
+  limit: "50mb",
+  verify: (req, res, buf) => {
+    if (buf && buf.length > 0) {
+      req.rawBody = buf.toString("utf8");
+    }
+  }
+}));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 // Lightweight server & database health check endpoint for monitoring & uptime pinging
