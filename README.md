@@ -19,7 +19,7 @@
     <img src="https://img.shields.io/badge/📱_DOWNLOAD_SCLAIM_GO_APK-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download SClaim Go APK" />
   </a>
   &nbsp;
-  <a href="https://github.com/gayathra45/SNFC-App/releases/latest/download/Sanasa-NFC-Writer.apk" target="_blank">
+  <a href="https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676" target="_blank">
     <img src="https://img.shields.io/badge/💳_DOWNLOAD_S--NFC_WRITER_APK-3b82f6?style=for-the-badge&logo=nfc&logoColor=white" alt="Download S-NFC Writer APK" />
   </a>
   &nbsp;
@@ -62,7 +62,7 @@ The ecosystem provides two dedicated mobile applications tailored for different 
 | Application | Target Audience | Primary Functionality | Build & Download Links |
 | :--- | :--- | :--- | :--- |
 | **SClaim Go** | Policyholders & Vehicle Owners | Scene-of-accident claim filing, policy renewals, multi-installment payments, vehicle portfolio, and third-party driver hub. | • **[Download APK (v1.0.1)](https://expo.dev/artifacts/eas/s4TXp2v686487RuygP7EmwNWwfV59IdjhFDWxos-REQ.apk)**<br/>• [EAS Build Details](https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/41208bee-c580-4736-8c07-aeea1a2267bd) |
-| **SANASA S-NFC Writer** | Branch Staff & Hardware Operators | Wirelessly receive encoding jobs from branch portal, encode physical NTAG213/215/216 cards, execute 2-stage verification, and manage card inventory. | • **[Download APK (v1.0.0)](https://expo.dev/artifacts/eas/9MZiZQmaqUOeg9vAiVoMKB-lYP_PA3yLlkIsk6k2anA.apk)**<br/>• [EAS Build Details](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/c616d569-a872-4596-97c3-e2b18c873767)<br/>• [GitHub Repository](https://github.com/gayathra45/SNFC-App) |
+| **SANASA S-NFC Writer** | Branch Staff & Hardware Operators | Wirelessly receive encoding jobs from branch portal, encode physical NTAG213/215/216 cards, execute 2-stage verification, and manage card inventory. | • **[Download APK (Expo Build)](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676)**<br/>• [EAS Build Details](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676)<br/>• [GitHub Repository](https://github.com/gayathra45/SNFC-App) |
 
 ---
 
@@ -183,7 +183,7 @@ graph TB
 The SANASA NFC ecosystem introduces a physical hardware layer into motor insurance, allowing policyholders to purchase reusable physical NFC smart cards that can be dynamically assigned to authorized drivers.
 
 > 📦 **Dedicated Repository:** [https://github.com/gayathra45/SNFC-App](https://github.com/gayathra45/SNFC-App)  
-> 📲 **Download Android APK:** [S-NFC Writer v1.0.0 APK](https://expo.dev/artifacts/eas/9MZiZQmaqUOeg9vAiVoMKB-lYP_PA3yLlkIsk6k2anA.apk)
+> 📲 **Download Android APK:** [S-NFC Writer APK (Expo Build)](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676)
 
 ### 1. Hardware Architecture & Specifications
 - **Supported NFC Silicon**: NXP NTAG213, NTAG215, NTAG216, Mifare Ultralight, and ISO 14443-A contactless cards.
