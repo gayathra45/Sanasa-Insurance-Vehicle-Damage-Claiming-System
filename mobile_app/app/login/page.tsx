@@ -25,9 +25,12 @@ import {
   authenticateWithBiometrics,
   isBiometricLoginEnabled,
   getBiometricCredentials,
+  getBiometricPreferences,
   saveBiometricCredentials,
   BiometricCapability,
   BiometricCredentials,
+  BiometricMethod,
+  BiometricPreferences,
 } from "../../utils/biometricAuth";
 
 export default function MobileLogin() {
@@ -39,6 +42,10 @@ export default function MobileLogin() {
 
   const [biometricCap, setBiometricCap] = useState<BiometricCapability | null>(null);
   const [savedBiometricUser, setSavedBiometricUser] = useState<BiometricCredentials | null>(null);
+  const [bioPrefs, setBioPrefs] = useState<BiometricPreferences>({
+    faceEnabled: false,
+    fingerprintEnabled: false,
+  });
   const [bioAuthenticating, setBioAuthenticating] = useState(false);
 
   const showAlert = (title: string, message: string) => {
@@ -48,14 +55,17 @@ export default function MobileLogin() {
 
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // Check biometric capability and saved credentials on mount
+  // Check biometric capability, preferences, and saved credentials on mount
   useEffect(() => {
     (async () => {
       try {
-        const caps = await getBiometricCapabilities();
+        const [caps, prefs] = await Promise.all([
+          getBiometricCapabilities(),
+          getBiometricPreferences(),
+        ]);
         setBiometricCap(caps);
-        const enabled = await isBiometricLoginEnabled();
-        if (enabled) {
+        setBioPrefs(prefs);
+        if (prefs.faceEnabled || prefs.fingerprintEnabled) {
           const creds = await getBiometricCredentials();
           setSavedBiometricUser(creds);
         }
@@ -65,13 +75,26 @@ export default function MobileLogin() {
     })();
   }, []);
 
-  const handleBiometricLogin = async () => {
+  const handleBiometricLogin = async (preferredMethod?: BiometricMethod) => {
     if (!savedBiometricUser) return;
     setBioAuthenticating(true);
     try {
+      // Determine method order: Face Unlock first if both enabled, else whichever is enabled
+      const methodToRun: BiometricMethod =
+        preferredMethod ||
+        (bioPrefs.faceEnabled ? "face" : "fingerprint");
+
+      const promptText =
+        methodToRun === "face"
+          ? `Face Unlock — Log in as ${savedBiometricUser.displayName}`
+          : `Fingerprint — Log in as ${savedBiometricUser.displayName}`;
+
       const result = await authenticateWithBiometrics(
-        `Log in to SANASA as ${savedBiometricUser.displayName}`
+        promptText,
+        "Login with Password",
+        methodToRun
       );
+
       if (result.success) {
         if (savedBiometricUser.role === "policy_holder") {
           await AsyncStorage.setItem("logged_in_user", JSON.stringify(savedBiometricUser.userData));
@@ -82,7 +105,30 @@ export default function MobileLogin() {
         } else {
           showAlert(t.login.accessDenied, t.login.accessDeniedMsg);
         }
-      } else if (result.error && result.error !== "Authentication canceled") {
+      } else if (
+        methodToRun === "face" &&
+        !preferredMethod &&
+        bioPrefs.fingerprintEnabled &&
+        !result.canceled
+      ) {
+        // Auto-fallback to Fingerprint when both are enabled and Face Unlock fails
+        const fingerResult = await authenticateWithBiometrics(
+          `Fingerprint — Log in as ${savedBiometricUser.displayName}`,
+          "Login with Password",
+          "fingerprint"
+        );
+        if (fingerResult.success) {
+          if (savedBiometricUser.role === "policy_holder") {
+            await AsyncStorage.setItem("logged_in_user", JSON.stringify(savedBiometricUser.userData));
+            router.replace("/PolicyHolder/page");
+          } else if (savedBiometricUser.role === "insurance_agent") {
+            await AsyncStorage.setItem("logged_in_agent", JSON.stringify(savedBiometricUser.userData));
+            router.replace("/Agent/Dashboard/page");
+          }
+        } else if (fingerResult.error && !fingerResult.canceled) {
+          showAlert(t.login.loginFailed, fingerResult.error);
+        }
+      } else if (result.error && !result.canceled) {
         showAlert(t.login.loginFailed, result.error);
       }
     } catch (err: any) {
@@ -285,8 +331,8 @@ export default function MobileLogin() {
               )}
             </TouchableOpacity>
 
-            {/* Biometric Instant Login Option */}
-            {savedBiometricUser && (
+            {/* Biometric Instant Login Options (respects Face Unlock & Fingerprint preferences) */}
+            {savedBiometricUser && (bioPrefs.faceEnabled || bioPrefs.fingerprintEnabled) && (
               <View style={styles.biometricSection}>
                 <View style={styles.biometricDividerRow}>
                   <View style={styles.biometricDividerLine} />
@@ -296,33 +342,60 @@ export default function MobileLogin() {
                   <View style={styles.biometricDividerLine} />
                 </View>
 
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={handleBiometricLogin}
-                  disabled={loggingIn || bioAuthenticating}
-                  style={styles.biometricLoginBtn}
-                >
-                  <View style={styles.biometricIconBadge}>
-                    {bioAuthenticating ? (
-                      <ActivityIndicator size="small" color="#00f2fe" />
-                    ) : (
-                      <Ionicons
-                        name={biometricCap?.iconName || "finger-print-outline"}
-                        size={22}
-                        color="#00f2fe"
-                      />
-                    )}
-                  </View>
-                  <View style={styles.biometricInfoCol}>
-                    <Text style={styles.biometricActionText}>
-                      {biometricCap?.label || "Face / Fingerprint Unlock"}
-                    </Text>
-                    <Text style={styles.biometricUserText} numberOfLines={1}>
-                      {savedBiometricUser.displayName} ({savedBiometricUser.role === "policy_holder" ? "Policyholder" : "Agent"})
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.6)" />
-                </TouchableOpacity>
+                {bioPrefs.faceEnabled && (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() => handleBiometricLogin("face")}
+                    disabled={loggingIn || bioAuthenticating}
+                    style={styles.biometricLoginBtn}
+                  >
+                    <View style={styles.biometricIconBadge}>
+                      {bioAuthenticating ? (
+                        <ActivityIndicator size="small" color="#00f2fe" />
+                      ) : (
+                        <Ionicons name="scan-outline" size={22} color="#00f2fe" />
+                      )}
+                    </View>
+                    <View style={styles.biometricInfoCol}>
+                      <Text style={styles.biometricActionText}>
+                        {Platform.OS === "ios" ? "Face ID Unlock" : "Face Unlock"}
+                      </Text>
+                      <Text style={styles.biometricUserText} numberOfLines={1}>
+                        {savedBiometricUser.displayName} ({savedBiometricUser.role === "policy_holder" ? "Policyholder" : "Agent"})
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.6)" />
+                  </TouchableOpacity>
+                )}
+
+                {bioPrefs.fingerprintEnabled && (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() => handleBiometricLogin("fingerprint")}
+                    disabled={loggingIn || bioAuthenticating}
+                    style={[
+                      styles.biometricLoginBtn,
+                      bioPrefs.faceEnabled ? { marginTop: 10 } : undefined,
+                    ]}
+                  >
+                    <View style={styles.biometricIconBadge}>
+                      {bioAuthenticating ? (
+                        <ActivityIndicator size="small" color="#00f2fe" />
+                      ) : (
+                        <Ionicons name="finger-print-outline" size={22} color="#00f2fe" />
+                      )}
+                    </View>
+                    <View style={styles.biometricInfoCol}>
+                      <Text style={styles.biometricActionText}>
+                        {Platform.OS === "ios" ? "Touch ID Unlock" : "Fingerprint Unlock"}
+                      </Text>
+                      <Text style={styles.biometricUserText} numberOfLines={1}>
+                        {savedBiometricUser.displayName} ({savedBiometricUser.role === "policy_holder" ? "Policyholder" : "Agent"})
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.6)" />
+                  </TouchableOpacity>
+                )}
               </View>
             )}
 

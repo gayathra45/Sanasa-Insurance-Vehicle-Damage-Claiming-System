@@ -15,6 +15,7 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Switch,
+  Linking,
   StatusBar as RNStatusBar
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
@@ -31,10 +32,11 @@ import { sriLankaBanks } from "../../../utils/banks";
 import {
   getBiometricCapabilities,
   authenticateWithBiometrics,
-  isBiometricLoginEnabled,
+  getBiometricPreferences,
+  setBiometricPreference,
   saveBiometricCredentials,
-  clearBiometricCredentials,
-  BiometricCapability
+  BiometricCapability,
+  BiometricMethod
 } from "../../../utils/biometricAuth";
 
 const { width: SCREEN_W } = Dimensions.get("window");
@@ -160,10 +162,12 @@ export default function AgentProfilePage() {
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
 
-  // Biometric Settings
+  // Biometric Settings (separate Face Unlock & Fingerprint Unlock)
   const [biometricCap, setBiometricCap] = useState<BiometricCapability | null>(null);
-  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [faceEnabled, setFaceEnabled] = useState(false);
+  const [fingerprintEnabled, setFingerprintEnabled] = useState(false);
   const [togglingBiometric, setTogglingBiometric] = useState(false);
+  const biometricEnabled = faceEnabled || fingerprintEnabled;
 
   // Update requests
   const [updateRequests, setUpdateRequests] = useState<any[]>([]);
@@ -187,9 +191,24 @@ export default function AgentProfilePage() {
   }>({ show: false, title: "", message: "", type: "info" });
 
   const getFullImageUrl = (url?: string) => {
-    if (!url) return "";
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) return url;
-    return `${API_BASE_URL.replace("/api", "")}/${url.startsWith("/") ? url.slice(1) : url}`;
+    if (!url || typeof url !== "string") return "";
+    const trimmed = url.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("data:")) {
+      return trimmed;
+    }
+    const cleanBase = API_BASE_URL.replace(/\/api\/?$/, "");
+    const cleanPath = trimmed.startsWith("/") ? trimmed.slice(1) : trimmed;
+    if (cleanPath.startsWith("uploads/")) {
+      return `${cleanBase}/${cleanPath}`;
+    }
+    return `${cleanBase}/uploads/${cleanPath}`;
+  };
+
+  const isPdfUrl = (url?: string) => {
+    if (!url) return false;
+    const lower = url.toLowerCase();
+    return lower.endsWith(".pdf") || lower.includes(".pdf?") || lower.startsWith("data:application/pdf") || lower.includes("/raw/upload/");
   };
 
   // Fetch Agent Profile from Backend
@@ -273,12 +292,15 @@ export default function AgentProfilePage() {
         router.replace("/login/page");
       }
 
-      // Check device biometric capabilities and user preference
+      // Check device biometric capabilities and separate Face/Fingerprint preferences
       try {
-        const caps = await getBiometricCapabilities();
+        const [caps, prefs] = await Promise.all([
+          getBiometricCapabilities(),
+          getBiometricPreferences(),
+        ]);
         setBiometricCap(caps);
-        const bioOn = await isBiometricLoginEnabled();
-        setBiometricEnabled(bioOn);
+        setFaceEnabled(prefs.faceEnabled);
+        setFingerprintEnabled(prefs.fingerprintEnabled);
       } catch (e) {
         console.warn("Failed to check agent biometrics:", e);
       }
@@ -650,8 +672,12 @@ export default function AgentProfilePage() {
     }
   };
 
-  // Toggle Agent Biometric Login (Face Unlock / Fingerprint)
-  const handleToggleBiometric = async (newVal: boolean) => {
+  // Toggle individual Agent Biometric Method (Face Unlock or Fingerprint Unlock)
+  const handleToggleBiometricMethod = async (method: BiometricMethod, newVal: boolean) => {
+    const methodLabel = method === "face"
+      ? (Platform.OS === "ios" ? "Face ID" : "Face Unlock")
+      : (Platform.OS === "ios" ? "Touch ID" : "Fingerprint Unlock");
+
     if (newVal) {
       if (!biometricCap?.available) {
         setCustomPopup({
@@ -674,7 +700,9 @@ export default function AgentProfilePage() {
       setTogglingBiometric(true);
       try {
         const auth = await authenticateWithBiometrics(
-          `Scan your ${biometricCap.label} to activate instant agent login`
+          `Verify ${methodLabel} to activate instant agent login`,
+          "Cancel",
+          method
         );
         if (auth.success && agent) {
           await saveBiometricCredentials({
@@ -683,15 +711,16 @@ export default function AgentProfilePage() {
             displayName: agent.name || "Insurance Agent",
             userData: agent,
             savedAt: new Date().toISOString()
-          });
-          setBiometricEnabled(true);
+          }, method);
+          if (method === "face") setFaceEnabled(true);
+          if (method === "fingerprint") setFingerprintEnabled(true);
           setCustomPopup({
             show: true,
-            title: "Biometric Login Enabled",
-            message: `${biometricCap.label} is now active for your field agent account! You can now log in securely without entering your password.`,
+            title: `${methodLabel} Enabled`,
+            message: `${methodLabel} is now active for your field agent account!`,
             type: "success"
           });
-        } else if (auth.error && auth.error !== "Authentication canceled") {
+        } else if (auth.error && !auth.canceled) {
           setCustomPopup({
             show: true,
             title: "Verification Failed",
@@ -703,19 +732,24 @@ export default function AgentProfilePage() {
         setCustomPopup({
           show: true,
           title: "Error",
-          message: err?.message || "Failed to activate biometrics.",
+          message: err?.message || `Failed to activate ${methodLabel}.`,
           type: "error"
         });
       } finally {
         setTogglingBiometric(false);
       }
     } else {
-      await clearBiometricCredentials();
-      setBiometricEnabled(false);
+      const updated = await setBiometricPreference(method, false);
+      setFaceEnabled(updated.faceEnabled);
+      setFingerprintEnabled(updated.fingerprintEnabled);
       setCustomPopup({
         show: true,
-        title: "Biometrics Disabled",
-        message: "Biometric instant login has been disabled for your agent account. You will need to enter your password to sign in.",
+        title: `${methodLabel} Disabled`,
+        message: `${methodLabel} has been disabled for your agent account.${
+          updated.faceEnabled || updated.fingerprintEnabled
+            ? " Your other enabled biometric method remains active."
+            : " You will need to enter your password to sign in."
+        }`,
         type: "info"
       });
     }
@@ -1340,155 +1374,164 @@ export default function AgentProfilePage() {
                 Official identity verification documents, birth certificates, and police clearance records filed during agent appointment.
               </Text>
 
-              {/* Document Cards Grid */}
+              {/* Document Cards Grid with Inline Thumbnail Previews */}
               <View style={styles.docsList}>
-                {/* NIC Front */}
-                <View style={styles.docItemCard}>
-                  <View style={styles.docIconBox}>
-                    <Ionicons name="card" size={24} color="#f97316" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.docTitle}>National ID (NIC) Front</Text>
-                    <Text style={styles.docSubtitle}>Primary Government Identity Card</Text>
-                    <View style={styles.docStatusRow}>
-                      <View style={[styles.docDot, { backgroundColor: agent?.nicFront ? "#22c55e" : "#eab308" }]} />
-                      <Text style={styles.docStatusText}>
-                        {agent?.nicFront ? "Verified on File" : "Document Not Uploaded"}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.docActionCol}>
-                    {agent?.nicFront && (
-                      <TouchableOpacity
-                        style={styles.docPreviewBtn}
-                        onPress={() => setPreviewImage({ url: getFullImageUrl(agent.nicFront), title: "NIC Front Card" })}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="eye" size={14} color="#0284c7" />
-                        <Text style={styles.docPreviewBtnText}>View</Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.docUploadBtn}
-                      onPress={() => handleUploadDocument("nicFront", "NIC Front Card")}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="cloud-upload" size={14} color="#f97316" />
-                      <Text style={styles.docUploadBtnText}>Replace</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                {[
+                  {
+                    key: "nicFront" as const,
+                    title: "National ID (NIC) Front",
+                    subtitle: "Primary Government Identity Card",
+                    icon: "card" as const,
+                    url: agent?.nicFront,
+                    modalTitle: "NIC Front Card"
+                  },
+                  {
+                    key: "nicBack" as const,
+                    title: "National ID (NIC) Back",
+                    subtitle: "Barcode & Address Verification",
+                    icon: "card-outline" as const,
+                    url: agent?.nicBack,
+                    modalTitle: "NIC Back Card"
+                  },
+                  {
+                    key: "birthCertificate" as const,
+                    title: "Birth Certificate",
+                    subtitle: "Civil Registry Certification",
+                    icon: "document-text" as const,
+                    url: agent?.birthCertificate,
+                    modalTitle: "Birth Certificate"
+                  },
+                  {
+                    key: "policeReport" as const,
+                    title: "Police Clearance Report",
+                    subtitle: "Sri Lanka Police Background Clearance",
+                    icon: "shield" as const,
+                    url: agent?.policeReport,
+                    modalTitle: "Police Clearance Report"
+                  }
+                ].map((doc) => {
+                  const pendingDocUrl = updateRequests
+                    .filter((r) => r.status === "Pending" && (r.requestedChanges?.[doc.key] || r.requestedChanges?.documents?.[doc.key]))
+                    .map((r) => r.requestedChanges?.[doc.key] || r.requestedChanges?.documents?.[doc.key])[0];
 
-                {/* NIC Back */}
-                <View style={styles.docItemCard}>
-                  <View style={styles.docIconBox}>
-                    <Ionicons name="card-outline" size={24} color="#f97316" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.docTitle}>National ID (NIC) Back</Text>
-                    <Text style={styles.docSubtitle}>Barcode & Address Verification</Text>
-                    <View style={styles.docStatusRow}>
-                      <View style={[styles.docDot, { backgroundColor: agent?.nicBack ? "#22c55e" : "#eab308" }]} />
-                      <Text style={styles.docStatusText}>
-                        {agent?.nicBack ? "Verified on File" : "Document Not Uploaded"}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.docActionCol}>
-                    {agent?.nicBack && (
-                      <TouchableOpacity
-                        style={styles.docPreviewBtn}
-                        onPress={() => setPreviewImage({ url: getFullImageUrl(agent.nicBack), title: "NIC Back Card" })}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="eye" size={14} color="#0284c7" />
-                        <Text style={styles.docPreviewBtnText}>View</Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.docUploadBtn}
-                      onPress={() => handleUploadDocument("nicBack", "NIC Back Card")}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="cloud-upload" size={14} color="#f97316" />
-                      <Text style={styles.docUploadBtnText}>Replace</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                  const effectiveUrl = pendingDocUrl || doc.url;
+                  const isPendingDoc = Boolean(pendingDocUrl);
+                  const isAvailable = Boolean(effectiveUrl);
+                  const fullUrl = getFullImageUrl(effectiveUrl);
+                  const isPdf = isPdfUrl(fullUrl);
 
-                {/* Birth Certificate */}
-                <View style={styles.docItemCard}>
-                  <View style={styles.docIconBox}>
-                    <Ionicons name="document-text" size={24} color="#f97316" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.docTitle}>Birth Certificate</Text>
-                    <Text style={styles.docSubtitle}>Civil Registry Certification</Text>
-                    <View style={styles.docStatusRow}>
-                      <View style={[styles.docDot, { backgroundColor: agent?.birthCertificate ? "#22c55e" : "#eab308" }]} />
-                      <Text style={styles.docStatusText}>
-                        {agent?.birthCertificate ? "Verified on File" : "Document Not Uploaded"}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.docActionCol}>
-                    {agent?.birthCertificate && (
-                      <TouchableOpacity
-                        style={styles.docPreviewBtn}
-                        onPress={() => setPreviewImage({ url: getFullImageUrl(agent.birthCertificate), title: "Birth Certificate" })}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="eye" size={14} color="#0284c7" />
-                        <Text style={styles.docPreviewBtnText}>View</Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.docUploadBtn}
-                      onPress={() => handleUploadDocument("birthCertificate", "Birth Certificate")}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="cloud-upload" size={14} color="#f97316" />
-                      <Text style={styles.docUploadBtnText}>Replace</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                  const handleOpenDoc = () => {
+                    if (!isAvailable || !fullUrl) return;
+                    if (isPdf) {
+                      Linking.openURL(fullUrl).catch(() => {});
+                    } else {
+                      setPreviewImage({ url: fullUrl, title: doc.modalTitle });
+                    }
+                  };
 
-                {/* Police Clearance Report */}
-                <View style={styles.docItemCard}>
-                  <View style={styles.docIconBox}>
-                    <Ionicons name="shield" size={24} color="#f97316" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.docTitle}>Police Clearance Report</Text>
-                    <Text style={styles.docSubtitle}>Sri Lanka Police Background Clearance</Text>
-                    <View style={styles.docStatusRow}>
-                      <View style={[styles.docDot, { backgroundColor: agent?.policeReport ? "#22c55e" : "#eab308" }]} />
-                      <Text style={styles.docStatusText}>
-                        {agent?.policeReport ? "Verified on File" : "Document Not Uploaded"}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.docActionCol}>
-                    {agent?.policeReport && (
-                      <TouchableOpacity
-                        style={styles.docPreviewBtn}
-                        onPress={() => setPreviewImage({ url: getFullImageUrl(agent.policeReport), title: "Police Clearance Report" })}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="eye" size={14} color="#0284c7" />
-                        <Text style={styles.docPreviewBtnText}>View</Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.docUploadBtn}
-                      onPress={() => handleUploadDocument("policeReport", "Police Clearance Report")}
-                      activeOpacity={0.8}
+                  return (
+                    <View
+                      key={doc.key}
+                      style={[
+                        styles.docItemCard,
+                        { flexDirection: "column", alignItems: "stretch", gap: 10 }
+                      ]}
                     >
-                      <Ionicons name="cloud-upload" size={14} color="#f97316" />
-                      <Text style={styles.docUploadBtnText}>Replace</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                        <View style={styles.docIconBox}>
+                          <Ionicons name={doc.icon} size={22} color="#f97316" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.docTitle}>{doc.title}</Text>
+                          <Text style={styles.docSubtitle}>{doc.subtitle}</Text>
+                          <View style={styles.docStatusRow}>
+                            <View
+                              style={[
+                                styles.docDot,
+                                {
+                                  backgroundColor: isPendingDoc
+                                    ? "#f59e0b"
+                                    : isAvailable
+                                    ? "#22c55e"
+                                    : "#eab308"
+                                }
+                              ]}
+                            />
+                            <Text style={styles.docStatusText}>
+                              {isPendingDoc
+                                ? "Pending Branch Verification"
+                                : isAvailable
+                                ? "Verified on File"
+                                : "Document Not Uploaded"}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+
+                      {/* Inline Document Preview Thumbnail */}
+                      <TouchableOpacity
+                        style={{
+                          width: "100%",
+                          height: 130,
+                          borderRadius: 12,
+                          backgroundColor: "#f8fafc",
+                          borderWidth: 1,
+                          borderColor: "#e2e8f0",
+                          overflow: "hidden",
+                          alignItems: "center",
+                          justifyContent: "center"
+                        }}
+                        onPress={handleOpenDoc}
+                        activeOpacity={isAvailable ? 0.85 : 1}
+                      >
+                        {isAvailable && fullUrl ? (
+                          isPdf ? (
+                            <View style={{ alignItems: "center", gap: 4 }}>
+                              <Ionicons name="document-text" size={30} color="#0284c7" />
+                              <Text style={{ fontSize: 11, fontWeight: "700", color: "#0284c7" }}>
+                                PDF Document Attached (Tap to Open)
+                              </Text>
+                            </View>
+                          ) : (
+                            <Image
+                              source={{ uri: fullUrl }}
+                              style={{ width: "100%", height: "100%" }}
+                              resizeMode="cover"
+                            />
+                          )
+                        ) : (
+                          <View style={{ alignItems: "center", gap: 4 }}>
+                            <Ionicons name="document-attach-outline" size={26} color="#cbd5e1" />
+                            <Text style={{ fontSize: 11, color: "#94a3b8", fontWeight: "500" }}>
+                              No file attached
+                            </Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+
+                      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                        {isAvailable && (
+                          <TouchableOpacity
+                            style={styles.docPreviewBtn}
+                            onPress={handleOpenDoc}
+                            activeOpacity={0.8}
+                          >
+                            <Ionicons name="eye" size={14} color="#0284c7" />
+                            <Text style={styles.docPreviewBtnText}>{isPdf ? "Open PDF" : "View"}</Text>
+                          </TouchableOpacity>
+                        )}
+                        <TouchableOpacity
+                          style={styles.docUploadBtn}
+                          onPress={() => handleUploadDocument(doc.key, doc.modalTitle)}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons name="cloud-upload" size={14} color="#f97316" />
+                          <Text style={styles.docUploadBtnText}>{isAvailable ? "Replace" : "Upload"}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
               </View>
             </View>
           </View>
@@ -1705,34 +1748,89 @@ export default function AgentProfilePage() {
               </Text>
 
               <View style={styles.agentBioBox}>
+                {/* 1. Face Unlock Switch */}
                 <View style={styles.agentBioRow}>
                   <View style={styles.agentBioIconWrap}>
                     <Ionicons
-                      name={biometricCap?.iconName || "finger-print-outline"}
+                      name="scan-outline"
                       size={24}
                       color="#f97316"
                     />
                   </View>
                   <View style={styles.agentBioTextCol}>
                     <Text style={styles.agentBioTitle}>
-                      {biometricCap?.label || "Biometric Authentication"}
+                      {Platform.OS === "ios" ? "Face ID" : "Face Unlock"}
                     </Text>
                     <Text style={styles.agentBioDesc}>
                       {biometricCap?.enrolled
-                        ? `Use your ${biometricCap?.label || "device biometric"} for fast portal access.`
+                        ? "Unlock agent portal automatically using facial recognition."
                         : biometricCap?.available
-                        ? "Hardware sensor found. Enroll biometric profile in OS settings to use."
+                        ? "Enroll face profile in device OS settings to enable."
                         : "Device does not support biometric authentication."}
                     </Text>
                   </View>
                   <Switch
-                    value={biometricEnabled}
-                    onValueChange={handleToggleBiometric}
+                    value={faceEnabled}
+                    onValueChange={(val) => handleToggleBiometricMethod("face", val)}
                     disabled={togglingBiometric || !biometricCap?.available || !biometricCap?.enrolled}
                     trackColor={{ false: "#cbd5e1", true: "#f97316" }}
                     thumbColor={"#ffffff"}
                   />
                 </View>
+
+                <View style={{ height: 1, backgroundColor: "#e2e8f0", marginVertical: 12 }} />
+
+                {/* 2. Fingerprint Unlock Switch */}
+                <View style={styles.agentBioRow}>
+                  <View style={styles.agentBioIconWrap}>
+                    <Ionicons
+                      name="finger-print-outline"
+                      size={24}
+                      color="#f97316"
+                    />
+                  </View>
+                  <View style={styles.agentBioTextCol}>
+                    <Text style={styles.agentBioTitle}>
+                      {Platform.OS === "ios" ? "Touch ID" : "Fingerprint Unlock"}
+                    </Text>
+                    <Text style={styles.agentBioDesc}>
+                      {biometricCap?.enrolled
+                        ? "Unlock agent portal securely using your fingerprint sensor."
+                        : biometricCap?.available
+                        ? "Enroll fingerprint in device OS settings to enable."
+                        : "Device does not support biometric authentication."}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={fingerprintEnabled}
+                    onValueChange={(val) => handleToggleBiometricMethod("fingerprint", val)}
+                    disabled={togglingBiometric || !biometricCap?.available || !biometricCap?.enrolled}
+                    trackColor={{ false: "#cbd5e1", true: "#f97316" }}
+                    thumbColor={"#ffffff"}
+                  />
+                </View>
+
+                {faceEnabled && fingerprintEnabled && (
+                  <View
+                    style={{
+                      marginTop: 12,
+                      backgroundColor: "#fff7ed",
+                      borderColor: "#fed7aa",
+                      borderWidth: 1,
+                      borderRadius: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <Ionicons name="shield-checkmark-outline" size={16} color="#ea580c" />
+                    <Text style={{ flex: 1, fontSize: 11.5, color: "#9a3412", fontWeight: "600" }}>
+                      Both enabled: App automatically tries Face Unlock first, then Fingerprint.
+                    </Text>
+                  </View>
+                )}
 
                 {/* Status Indicator */}
                 <View style={styles.agentBioFooterRow}>

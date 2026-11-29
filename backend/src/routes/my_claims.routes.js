@@ -586,7 +586,10 @@ router.get("/profile", async (req, res) => {
     }
 
     const query = {};
-    if (nic) query.nic = nic.trim();
+    if (nic) {
+      const escapedNic = nic.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      query.nic = { $regex: new RegExp(`^${escapedNic}$`, "i") };
+    }
     if (email) query.email = email.trim().toLowerCase();
 
     const user = await User.findOne(query, { password: 0 });

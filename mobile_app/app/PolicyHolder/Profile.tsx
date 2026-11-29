@@ -14,7 +14,8 @@ import {
   Modal,
   TextInput,
   KeyboardAvoidingView,
-  Switch
+  Switch,
+  Linking
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -29,10 +30,11 @@ import { compressImageMobile } from "../../utils/imageCompressor";
 import {
   getBiometricCapabilities,
   authenticateWithBiometrics,
-  isBiometricLoginEnabled,
+  getBiometricPreferences,
+  setBiometricPreference,
   saveBiometricCredentials,
-  clearBiometricCredentials,
-  BiometricCapability
+  BiometricCapability,
+  BiometricMethod
 } from "../../utils/biometricAuth";
 
 const { width: SCREEN_W } = Dimensions.get("window");
@@ -151,10 +153,12 @@ export default function PolicyHolderProfilePage() {
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
 
-  // Biometric Auth Settings state
+  // Biometric Auth Settings state (separate Face Unlock & Fingerprint Unlock)
   const [biometricCap, setBiometricCap] = useState<BiometricCapability | null>(null);
-  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [faceEnabled, setFaceEnabled] = useState(false);
+  const [fingerprintEnabled, setFingerprintEnabled] = useState(false);
   const [togglingBiometric, setTogglingBiometric] = useState(false);
+  const biometricEnabled = faceEnabled || fingerprintEnabled;
 
   // Update Requests state
   const [updateRequests, setUpdateRequests] = useState<any[]>([]);
@@ -187,9 +191,24 @@ export default function PolicyHolderProfilePage() {
   }>({ show: false, title: "", message: "", type: "info" });
 
   const getFullImageUrl = (url?: string) => {
-    if (!url) return "";
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) return url;
-    return `${API_BASE_URL.replace("/api", "")}/${url.startsWith("/") ? url.slice(1) : url}`;
+    if (!url || typeof url !== "string") return "";
+    const trimmed = url.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("data:")) {
+      return trimmed;
+    }
+    const cleanBase = API_BASE_URL.replace(/\/api\/?$/, "");
+    const cleanPath = trimmed.startsWith("/") ? trimmed.slice(1) : trimmed;
+    if (cleanPath.startsWith("uploads/")) {
+      return `${cleanBase}/${cleanPath}`;
+    }
+    return `${cleanBase}/uploads/${cleanPath}`;
+  };
+
+  const isPdfUrl = (url?: string) => {
+    if (!url) return false;
+    const lower = url.toLowerCase();
+    return lower.endsWith(".pdf") || lower.includes(".pdf?") || lower.startsWith("data:application/pdf") || lower.includes("/raw/upload/");
   };
 
   // Fetch policyholder profile
@@ -262,12 +281,15 @@ export default function PolicyHolderProfilePage() {
         router.replace("/login/page");
       }
 
-      // Check device biometric capabilities and user preference
+      // Check device biometric capabilities and separate Face/Fingerprint preferences
       try {
-        const caps = await getBiometricCapabilities();
+        const [caps, prefs] = await Promise.all([
+          getBiometricCapabilities(),
+          getBiometricPreferences(),
+        ]);
         setBiometricCap(caps);
-        const bioOn = await isBiometricLoginEnabled();
-        setBiometricEnabled(bioOn);
+        setFaceEnabled(prefs.faceEnabled);
+        setFingerprintEnabled(prefs.fingerprintEnabled);
       } catch (e) {
         console.warn("Failed to check biometrics:", e);
       }
@@ -609,8 +631,12 @@ export default function PolicyHolderProfilePage() {
     }
   };
 
-  // Toggle Biometric Login (Face Unlock / Fingerprint)
-  const handleToggleBiometric = async (newVal: boolean) => {
+  // Toggle individual Biometric Method (Face Unlock or Fingerprint Unlock)
+  const handleToggleBiometricMethod = async (method: BiometricMethod, newVal: boolean) => {
+    const methodLabel = method === "face"
+      ? (Platform.OS === "ios" ? "Face ID" : "Face Unlock")
+      : (Platform.OS === "ios" ? "Touch ID" : "Fingerprint Unlock");
+
     if (newVal) {
       if (!biometricCap?.available) {
         setCustomPopup({
@@ -633,7 +659,9 @@ export default function PolicyHolderProfilePage() {
       setTogglingBiometric(true);
       try {
         const auth = await authenticateWithBiometrics(
-          `Scan your ${biometricCap.label} to activate instant login`
+          `Verify ${methodLabel} to activate instant login`,
+          "Cancel",
+          method
         );
         if (auth.success && user) {
           await saveBiometricCredentials({
@@ -642,15 +670,16 @@ export default function PolicyHolderProfilePage() {
             displayName: `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.nic,
             userData: user,
             savedAt: new Date().toISOString()
-          });
-          setBiometricEnabled(true);
+          }, method);
+          if (method === "face") setFaceEnabled(true);
+          if (method === "fingerprint") setFingerprintEnabled(true);
           setCustomPopup({
             show: true,
-            title: "Biometric Login Enabled",
-            message: `${biometricCap.label} is now active for your policyholder account! You won't have to enter your password every time.`,
+            title: `${methodLabel} Enabled`,
+            message: `${methodLabel} is now active for your policyholder account!`,
             type: "success"
           });
-        } else if (auth.error && auth.error !== "Authentication canceled") {
+        } else if (auth.error && !auth.canceled) {
           setCustomPopup({
             show: true,
             title: "Verification Failed",
@@ -662,19 +691,24 @@ export default function PolicyHolderProfilePage() {
         setCustomPopup({
           show: true,
           title: "Error",
-          message: err?.message || "Failed to activate biometrics.",
+          message: err?.message || `Failed to activate ${methodLabel}.`,
           type: "error"
         });
       } finally {
         setTogglingBiometric(false);
       }
     } else {
-      await clearBiometricCredentials();
-      setBiometricEnabled(false);
+      const updated = await setBiometricPreference(method, false);
+      setFaceEnabled(updated.faceEnabled);
+      setFingerprintEnabled(updated.fingerprintEnabled);
       setCustomPopup({
         show: true,
-        title: "Biometrics Disabled",
-        message: "Biometric instant login has been disabled. You will need to enter your password to sign in.",
+        title: `${methodLabel} Disabled`,
+        message: `${methodLabel} has been disabled for your account.${
+          updated.faceEnabled || updated.fingerprintEnabled
+            ? " Your other enabled biometric method remains active."
+            : " You will need to enter your password to sign in."
+        }`,
         type: "info"
       });
     }
@@ -1061,27 +1095,71 @@ export default function PolicyHolderProfilePage() {
                 { label: "Vehicle Registration", key: "vehicleReg" as const, url: user?.documents?.vehicleReg },
                 { label: "Revenue License", key: "revenueLicense" as const, url: user?.documents?.revenueLicense }
               ].map((doc, idx) => {
-                const isAvailable = Boolean(doc.url);
-                const fullUrl = getFullImageUrl(doc.url);
+                // Also check pending KYC update requests so newly uploaded docs appear immediately
+                const pendingUploadedUrl = updateRequests
+                  .filter((r) => r.status === "Pending" && r.requestedChanges?.documents?.[doc.key])
+                  .map((r) => r.requestedChanges.documents[doc.key])[0];
+
+                const effectiveUrl = pendingUploadedUrl || doc.url;
+                const isPendingUpload = Boolean(pendingUploadedUrl);
+                const isAvailable = Boolean(effectiveUrl);
+                const fullUrl = getFullImageUrl(effectiveUrl);
+                const isPdf = isPdfUrl(fullUrl);
+
+                const handleOpenDoc = () => {
+                  if (!isAvailable || !fullUrl) return;
+                  if (isPdf) {
+                    Linking.openURL(fullUrl).catch(() => {});
+                  } else {
+                    setPreviewImage({ url: fullUrl, title: doc.label });
+                  }
+                };
 
                 return (
                   <View key={idx} style={styles.docCard}>
                     <View style={styles.docCardHeader}>
                       <Text style={styles.docTitle} numberOfLines={1}>{doc.label}</Text>
-                      <View style={[styles.docStatusBadge, isAvailable ? styles.docStatusVerified : styles.docStatusMissing]}>
-                        <Text style={[styles.docStatusText, isAvailable ? styles.docStatusTextVerified : styles.docStatusTextMissing]}>
-                          {isAvailable ? "Verified" : "Missing"}
+                      <View
+                        style={[
+                          styles.docStatusBadge,
+                          isPendingUpload
+                            ? { backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a" }
+                            : isAvailable
+                            ? styles.docStatusVerified
+                            : styles.docStatusMissing
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.docStatusText,
+                            isPendingUpload
+                              ? { color: "#b45309" }
+                              : isAvailable
+                              ? styles.docStatusTextVerified
+                              : styles.docStatusTextMissing
+                          ]}
+                        >
+                          {isPendingUpload ? "Pending Review" : isAvailable ? "Verified" : "Missing"}
                         </Text>
                       </View>
                     </View>
 
                     <TouchableOpacity
                       style={styles.docImageBox}
-                      onPress={() => isAvailable && fullUrl && setPreviewImage({ url: fullUrl, title: doc.label })}
+                      onPress={handleOpenDoc}
                       activeOpacity={isAvailable ? 0.85 : 1}
                     >
                       {isAvailable && fullUrl ? (
-                        <Image source={{ uri: fullUrl }} style={styles.docImage} resizeMode="cover" />
+                        isPdf ? (
+                          <View style={styles.docPlaceholder}>
+                            <Ionicons name="document-text" size={30} color="#0284c7" />
+                            <Text style={[styles.docPlaceholderText, { color: "#0284c7", fontWeight: "700" }]}>
+                              PDF Document Attached (Tap to Open)
+                            </Text>
+                          </View>
+                        ) : (
+                          <Image source={{ uri: fullUrl }} style={styles.docImage} resizeMode="cover" />
+                        )
                       ) : (
                         <View style={styles.docPlaceholder}>
                           <Ionicons name="document-attach-outline" size={28} color="#cbd5e1" />
@@ -1094,11 +1172,11 @@ export default function PolicyHolderProfilePage() {
                       {isAvailable && (
                         <TouchableOpacity
                           style={styles.docViewBtn}
-                          onPress={() => setPreviewImage({ url: fullUrl, title: doc.label })}
+                          onPress={handleOpenDoc}
                           activeOpacity={0.7}
                         >
                           <Ionicons name="eye-outline" size={13} color="#0284c7" />
-                          <Text style={styles.docViewText}>View</Text>
+                          <Text style={styles.docViewText}>{isPdf ? "Open PDF" : "View"}</Text>
                         </TouchableOpacity>
                       )}
 
@@ -1195,32 +1273,89 @@ export default function PolicyHolderProfilePage() {
               </View>
 
               <View style={styles.bioCardContent}>
+                {/* 1. Face Unlock Switch */}
                 <View style={styles.bioRow}>
                   <View style={styles.bioIconBox}>
                     <Ionicons
-                      name={biometricCap?.iconName || "finger-print-outline"}
+                      name="scan-outline"
                       size={24}
                       color="#000080"
                     />
                   </View>
                   <View style={styles.bioTextBox}>
-                    <Text style={styles.bioTitle}>{biometricCap?.label || "Biometric Authentication"}</Text>
+                    <Text style={styles.bioTitle}>
+                      {Platform.OS === "ios" ? "Face ID" : "Face Unlock"}
+                    </Text>
                     <Text style={styles.bioSubtitle}>
                       {biometricCap?.enrolled
-                        ? `Use your ${biometricCap?.label || "Face Unlock / Fingerprint"} to quickly unlock your insurance portal.`
+                        ? "Unlock app automatically using facial recognition."
                         : biometricCap?.available
-                        ? "Hardware detected. Enroll fingerprint or face in OS settings to enable."
+                        ? "Enroll face profile in device OS settings to enable."
                         : "Device does not have biometric hardware."}
                     </Text>
                   </View>
                   <Switch
-                    value={biometricEnabled}
-                    onValueChange={handleToggleBiometric}
+                    value={faceEnabled}
+                    onValueChange={(val) => handleToggleBiometricMethod("face", val)}
                     disabled={togglingBiometric || !biometricCap?.available || !biometricCap?.enrolled}
                     trackColor={{ false: "#cbd5e1", true: "#000080" }}
                     thumbColor={"#ffffff"}
                   />
                 </View>
+
+                <View style={{ height: 1, backgroundColor: "#e2e8f0", marginVertical: 12 }} />
+
+                {/* 2. Fingerprint Unlock Switch */}
+                <View style={styles.bioRow}>
+                  <View style={styles.bioIconBox}>
+                    <Ionicons
+                      name="finger-print-outline"
+                      size={24}
+                      color="#000080"
+                    />
+                  </View>
+                  <View style={styles.bioTextBox}>
+                    <Text style={styles.bioTitle}>
+                      {Platform.OS === "ios" ? "Touch ID" : "Fingerprint Unlock"}
+                    </Text>
+                    <Text style={styles.bioSubtitle}>
+                      {biometricCap?.enrolled
+                        ? "Unlock app securely using your fingerprint sensor."
+                        : biometricCap?.available
+                        ? "Enroll fingerprint in device OS settings to enable."
+                        : "Device does not have biometric hardware."}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={fingerprintEnabled}
+                    onValueChange={(val) => handleToggleBiometricMethod("fingerprint", val)}
+                    disabled={togglingBiometric || !biometricCap?.available || !biometricCap?.enrolled}
+                    trackColor={{ false: "#cbd5e1", true: "#000080" }}
+                    thumbColor={"#ffffff"}
+                  />
+                </View>
+
+                {faceEnabled && fingerprintEnabled && (
+                  <View
+                    style={{
+                      marginTop: 12,
+                      backgroundColor: "#eff6ff",
+                      borderColor: "#bfdbfe",
+                      borderWidth: 1,
+                      borderRadius: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <Ionicons name="shield-checkmark-outline" size={16} color="#1d4ed8" />
+                    <Text style={{ flex: 1, fontSize: 11.5, color: "#1e3a8a", fontWeight: "600" }}>
+                      Both enabled: App automatically tries Face Unlock first, then Fingerprint.
+                    </Text>
+                  </View>
+                )}
 
                 {/* Biometric Status Row */}
                 <View style={styles.bioStatusBox}>
