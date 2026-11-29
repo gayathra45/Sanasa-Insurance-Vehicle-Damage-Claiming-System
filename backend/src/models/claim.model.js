@@ -184,5 +184,12 @@ const claimSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+// Compound indexes to accelerate Office Staff, Policy Holder, and Agent list queries
+claimSchema.index({ branch: 1, createdAt: -1 });
+claimSchema.index({ branch: 1, status: 1, createdAt: -1 });
+claimSchema.index({ userNic: 1, createdAt: -1 });
+claimSchema.index({ assignedAgent: 1, createdAt: -1 });
+claimSchema.index({ status: 1, createdAt: -1 });
+
 const Claim = mongoose.model("Claim", claimSchema);
 export default Claim;

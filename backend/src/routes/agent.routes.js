@@ -76,10 +76,10 @@ router.get("/claims", async (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    // Fetch all claims assigned to this agent email from MongoDB (excluding heavy image/license fields)
+    // Fetch all claims assigned to this agent email from MongoDB using .lean() for faster serialization
     const claims = await Claim.find(
       { assignedAgent: cleanEmail }
-    ).sort({ createdAt: -1 });
+    ).sort({ createdAt: -1 }).lean();
     res.json(claims);
   } catch (err) {
     console.error("Fetch agent claims error:", err);

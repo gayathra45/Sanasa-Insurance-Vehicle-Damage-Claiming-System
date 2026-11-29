@@ -4,6 +4,7 @@ import dns from "dns";
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 import express from "express";
+import compression from "compression";
 import mongoose from "mongoose";
 import path from "path";
 import fs from "fs";
@@ -40,20 +41,23 @@ const __dirname = path.resolve();
 
 app.use(cors());
 
-// Global no-cache middleware for API routes to prevent browser/runtime caching of GET responses
-app.use((req, res, next) => {
+// Enable Gzip/Deflate compression for all JSON and API responses (>1KB) to cut payload sizes by ~70-85%
+app.use(compression({ threshold: 1024 }));
+
+// Serve local uploads BEFORE no-store middleware so browsers cache uploaded images/files for 7 days
+const localUploadsDir = process.env.UPLOADS_DIR || (fs.existsSync("C:\\Users\\oshit\\Downloads\\ui") ? "C:\\Users\\oshit\\Downloads\\ui" : path.join(__dirname, "uploads"));
+if (!fs.existsSync(localUploadsDir)) {
+  fs.mkdirSync(localUploadsDir, { recursive: true });
+}
+app.use("/uploads", express.static(localUploadsDir, { maxAge: "7d", etag: true }));
+
+// No-cache middleware for dynamic API routes to prevent stale GET responses
+app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   next();
 });
-
-// Serve local uploads safely across Windows and cloud Linux environments
-const localUploadsDir = process.env.UPLOADS_DIR || (fs.existsSync("C:\\Users\\oshit\\Downloads\\ui") ? "C:\\Users\\oshit\\Downloads\\ui" : path.join(__dirname, "uploads"));
-if (!fs.existsSync(localUploadsDir)) {
-  fs.mkdirSync(localUploadsDir, { recursive: true });
-}
-app.use("/uploads", express.static(localUploadsDir));
 
 // Increase payload size limit to support base64 image uploads
 app.use(express.json({ limit: "50mb" }));
@@ -101,7 +105,10 @@ const startServer = async () => {
   try {
     console.log("Connecting to MongoDB...");
     await mongoose.connect(process.env.MONGO_URI, {
-      serverSelectionTimeoutMS: 30000
+      serverSelectionTimeoutMS: 30000,
+      maxPoolSize: 10,
+      minPoolSize: 2,
+      socketTimeoutMS: 45000
     });
     console.log("✅ MongoDB Connected");
 

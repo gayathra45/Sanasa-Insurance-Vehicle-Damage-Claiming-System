@@ -253,8 +253,11 @@ router.get("/notifications", async (req, res) => {
   try {
     const compiled = [];
 
-    // 1. Claims notifications
-    const claims = await Claim.find({}).sort({ createdAt: -1 });
+    // 1. Claims notifications (exclude heavy photo/AI payloads for fast response)
+    const claims = await Claim.find({})
+      .select("-accidentPhotos -drivingLicense -otherVehicleDetails -inspectionData -aiAnalysis -garageEstimateComparison")
+      .sort({ createdAt: -1 })
+      .lean();
     claims.forEach((claim) => {
       // A. Unassigned Claim
       if (claim.status === "Pending" && (!claim.assignedAgent || claim.assignedAgent.trim() === "")) {

@@ -81,21 +81,22 @@ router.get("/user-claims", async (req, res) => {
       ? { accidentPhotos: 0, drivingLicense: 0 }
       : {};
 
-    const claims = await Claim.find({ userNic: cleanNic }, projection).sort({ createdAt: -1 });
+    const claims = await Claim.find({ userNic: cleanNic }, projection).sort({ createdAt: -1 }).lean();
 
     // Resolve assigned agent names
     const agentEmails = [...new Set(claims.map(c => c.assignedAgent).filter(Boolean))];
-    const agents = await Agent.find({ email: { $in: agentEmails } }, { email: 1, name: 1 });
+    const agents = agentEmails.length > 0
+      ? await Agent.find({ email: { $in: agentEmails } }, { email: 1, name: 1 }).lean()
+      : [];
     const agentMap = {};
     agents.forEach(a => {
       agentMap[a.email.toLowerCase().trim()] = a.name;
     });
 
-    const claimsWithAgentNames = claims.map(c => {
-      const plainObj = c.toObject();
-      plainObj.assignedAgentName = c.assignedAgent ? (agentMap[c.assignedAgent.toLowerCase().trim()] || c.assignedAgent) : "";
-      return plainObj;
-    });
+    const claimsWithAgentNames = claims.map(c => ({
+      ...c,
+      assignedAgentName: c.assignedAgent ? (agentMap[c.assignedAgent.toLowerCase().trim()] || c.assignedAgent) : ""
+    }));
 
     res.json({ claims: claimsWithAgentNames });
   } catch (err) {
