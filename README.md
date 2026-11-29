@@ -15,7 +15,7 @@
     <img src="https://img.shields.io/badge/🚀_LAUNCH_WEB_PORTAL-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Launch Web Portal" />
   </a>
   &nbsp;
-  <a href="https://github.com/gayathra45/Sanasa-Insurance-Vehicle-Damage-Claiming-System/releases/latest/download/Sanasa-SClaim-Go.apk" target="_blank">
+  <a href="https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/041a35fc-32c6-42e1-b380-29b9f4d4b0a6" target="_blank">
     <img src="https://img.shields.io/badge/📱_DOWNLOAD_SCLAIM_GO_APK-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download SClaim Go APK" />
   </a>
   &nbsp;
@@ -61,7 +61,7 @@ The ecosystem provides two dedicated mobile applications tailored for different 
 
 | Application | Target Audience | Primary Functionality | Build & Download Links |
 | :--- | :--- | :--- | :--- |
-| **SClaim Go** | Policyholders & Vehicle Owners | Scene-of-accident claim filing, policy renewals, multi-installment payments, vehicle portfolio, and third-party driver hub. | • **[Download APK (v1.0.1)](https://expo.dev/artifacts/eas/s4TXp2v686487RuygP7EmwNWwfV59IdjhFDWxos-REQ.apk)**<br/>• [EAS Build Details](https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/41208bee-c580-4736-8c07-aeea1a2267bd) |
+| **SClaim Go** | Policyholders & Vehicle Owners | Scene-of-accident claim filing, policy renewals, multi-installment payments, vehicle portfolio, and third-party driver hub. | • **[Download APK (Expo Build)](https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/041a35fc-32c6-42e1-b380-29b9f4d4b0a6)**<br/>• [EAS Build Details](https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/041a35fc-32c6-42e1-b380-29b9f4d4b0a6) |
 | **SANASA S-NFC Writer** | Branch Staff & Hardware Operators | Wirelessly receive encoding jobs from branch portal, encode physical NTAG213/215/216 cards, execute 2-stage verification, and manage card inventory. | • **[Download APK (Expo Build)](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676)**<br/>• [EAS Build Details](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676)<br/>• [GitHub Repository](https://github.com/gayathra45/SNFC-App) |
 
 ---
