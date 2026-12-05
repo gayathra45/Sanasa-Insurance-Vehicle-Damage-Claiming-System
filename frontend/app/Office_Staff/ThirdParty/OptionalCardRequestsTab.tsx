@@ -1343,7 +1343,8 @@ export default function OptionalCardRequestsTab({
             </div>
 
             {/* Modal Content */}
-            <div className="p-6 overflow-y-auto space-y-6 flex-1 text-slate-800 text-xs">
+            <div className="p-6 overflow-y-auto flex-1 text-slate-800 text-xs">
+              <div className="flex flex-col gap-6">
               {/* Status Workflow Progression (Shown only AFTER Branch confirms/approves the request) */}
               {selectedOrder.status !== "Request Submitted" && (() => {
                 const stepKeys = [
@@ -1675,9 +1676,13 @@ export default function OptionalCardRequestsTab({
                 </div>
               </div>
 
-              {/* Physical NFC Cards Preparation & URLs Section */}
-              {selectedOrder.issuedCards && selectedOrder.issuedCards.length > 0 && (
-                <div className="border border-slate-200 rounded-xl p-5 bg-white shadow-2xs space-y-4">
+              {/* Physical NFC Cards Preparation & URLs Section (moves to top until all cards are encoded, then returns here) */}
+              {selectedOrder.issuedCards && selectedOrder.issuedCards.length > 0 && (() => {
+                const prioritizeGeneratedCards =
+                  (selectedOrder.status === "Approved" || selectedOrder.status === "Processing") &&
+                  !selectedOrder.issuedCards.every((c) => c.isPrepared);
+                return (
+                <div className={`border border-slate-200 rounded-xl p-5 bg-white shadow-2xs space-y-4 ${prioritizeGeneratedCards ? "order-first" : ""}`}>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <h4 className="font-bold text-sm text-[#102A43] flex items-center gap-1.5">
@@ -1869,7 +1874,8 @@ export default function OptionalCardRequestsTab({
                     })}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* Status History Timeline */}
               {selectedOrder.statusHistory && selectedOrder.statusHistory.length > 0 && (
@@ -1923,6 +1929,7 @@ export default function OptionalCardRequestsTab({
                   </div>
                 </div>
               )}
+              </div>
             </div>
 
             {/* Modal Footer Actions */}
