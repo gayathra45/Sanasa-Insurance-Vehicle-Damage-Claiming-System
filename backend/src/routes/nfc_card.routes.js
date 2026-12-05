@@ -2141,6 +2141,7 @@ router.post("/writer/complete", async (req, res) => {
       return res.json({
         success: true,
         message: `Driver NFC pass ${cleanCardId} verified and synchronized successfully!`,
+        order: { orderNumber: reg.requestReference },
         registration: {
           _id: reg._id,
           requestReference: reg.requestReference,
