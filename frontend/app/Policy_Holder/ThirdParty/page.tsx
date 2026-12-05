@@ -120,6 +120,18 @@ interface RegistrationRequest {
     requestedAt?: string;
     status?: string;
   };
+  nfcIssuance?: {
+    stage?: "Not Started" | "Branch Approved" | "NFC Encoding" | "NFC Encoded" | "Ready for Pickup" | "Handed Over";
+    encodingStartedAt?: string;
+    encodedAt?: string;
+    tagUid?: string;
+    readyForPickupAt?: string;
+    readyUpdatedBy?: string;
+    handedOverAt?: string;
+    handedOverTo?: string;
+    handedOverBy?: string;
+    handoverNotes?: string;
+  };
   createdAt: string;
 }
 
@@ -1123,26 +1135,6 @@ export default function ThirdPartyPage() {
     const isApprovedOrActive = req.status === "Approved" || req.status === "Scheduled" || req.status === "Temporarily Blocked" || req.status === "Pending Termination Approval";
     const isRejected = req.status === "Rejected";
 
-    const steps = [
-      { name: "Request Submitted", detail: "KYC Documents Uploaded" },
-      { name: "Fee Paid", detail: isPaid ? "LKR 300 via Stripe" : "LKR 300 Pending" },
-      { name: "Branch Review", detail: isApprovedOrActive ? `Approved by ${req.branch}` : isBranchReview ? `Reviewing by ${req.branch}` : "Pending Review" },
-      { name: "Approved & Active", detail: isApprovedOrActive ? "Digital Pass Issued" : "Pass Activation" }
-    ];
-
-    let currentIdx = 0;
-    if (isApprovedOrActive) {
-      currentIdx = 3;
-    } else if (isBranchReview) {
-      currentIdx = 2;
-    } else if (isPaid) {
-      currentIdx = 2;
-    } else if (req.status === "Pending Payment") {
-      currentIdx = 1;
-    } else {
-      currentIdx = 0;
-    }
-
     if (isRejected) {
       return (
         <div className="my-3 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 flex items-start gap-3">
@@ -1155,6 +1147,176 @@ export default function ThirdPartyPage() {
           </div>
         </div>
       );
+    }
+
+    // After Branch Approval, show the synchronized 5-step Physical NFC Card Issuance Lifecycle
+    if (isApprovedOrActive) {
+      const nfcStage = req.nfcIssuance?.stage || "Branch Approved";
+      const isEncodingActive = nfcStage === "NFC Encoding";
+      const isEncoded = nfcStage === "NFC Encoded" || nfcStage === "Ready for Pickup" || nfcStage === "Handed Over";
+      const isReady = nfcStage === "Ready for Pickup" || nfcStage === "Handed Over";
+      const isHandedOver = nfcStage === "Handed Over";
+
+      const nfcSteps = [
+        {
+          name: "Request Submitted",
+          detail: "KYC & Fee Paid",
+          passed: true,
+          active: false,
+        },
+        {
+          name: "Branch Approved",
+          detail: `Approved by ${req.branch}`,
+          passed: true,
+          active: !isEncodingActive && !isEncoded,
+        },
+        {
+          name: "NFC Encoding",
+          detail: isEncoded ? "Tag Encoded ✓" : isEncodingActive ? "Writing Tag Data" : "Awaiting Encoding",
+          passed: isEncoded,
+          active: isEncodingActive,
+        },
+        {
+          name: "Ready for Pickup",
+          detail: isReady ? `At ${req.branch} Branch` : "Branch Counter",
+          passed: isHandedOver,
+          active: nfcStage === "Ready for Pickup",
+        },
+        {
+          name: "Handed Over",
+          detail: isHandedOver ? "Card Collected" : "Driver Pickup",
+          passed: isHandedOver,
+          active: false,
+        },
+      ];
+
+      const progressCount = isHandedOver
+        ? 4
+        : nfcStage === "Ready for Pickup"
+        ? 3
+        : isEncoded || isEncodingActive
+        ? 2
+        : 1;
+
+      const stageLabel = isHandedOver
+        ? "Handed Over"
+        : nfcStage === "Ready for Pickup"
+        ? "Ready for Pickup"
+        : isEncoded
+        ? "NFC Encoded"
+        : isEncodingActive
+        ? "NFC Encoding"
+        : "Branch Approved";
+
+      return (
+        <div className="my-4 p-3.5 sm:p-4 bg-slate-50/80 border border-slate-200/80 rounded-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <HugeiconsIcon icon={Clock01Icon} className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2} />
+              <span>Physical NFC Card Issuance Tracker</span>
+            </span>
+            <span className="text-[11px] font-semibold text-slate-500">
+              Current Stage:{" "}
+              <span className="font-bold text-emerald-700">{stageLabel}</span>
+            </span>
+          </div>
+
+          <div className="pt-2 pb-1 relative">
+            <div className="flex items-start justify-between relative">
+              <div className="absolute top-3.5 left-8 right-8 h-0.5 bg-slate-200 z-0" />
+              <div
+                className="absolute top-3.5 left-8 h-0.5 bg-emerald-500 z-0 transition-all duration-300"
+                style={{ width: `${(progressCount / 4) * 85}%` }}
+              />
+
+              {nfcSteps.map((st, i) => (
+                <div key={st.name} className="flex flex-col items-center flex-1 text-center relative z-10 px-1">
+                  <div
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                      st.passed
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : st.active
+                        ? "bg-indigo-600 text-white ring-4 ring-indigo-100 shadow-xs"
+                        : "bg-white border border-slate-300 text-slate-400"
+                    }`}
+                  >
+                    {st.passed ? "✓" : i + 1}
+                  </div>
+                  <span
+                    className={`text-[11px] mt-1.5 font-bold leading-tight ${
+                      st.active
+                        ? "text-indigo-700 font-extrabold"
+                        : st.passed
+                        ? "text-slate-800"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {st.name}
+                  </span>
+                  <span className="text-[10px] text-slate-400 hidden sm:block mt-0.5 max-w-[105px] leading-tight">
+                    {st.detail}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {isEncodingActive && (
+            <div className="mt-3 p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 flex items-center gap-2">
+              <HugeiconsIcon icon={InformationCircleIcon} className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>{req.branch} Branch staff are currently encoding the physical NFC driver card.</span>
+            </div>
+          )}
+
+          {nfcStage === "NFC Encoded" && (
+            <div className="mt-3 p-2.5 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-900 flex items-center gap-2">
+              <HugeiconsIcon icon={InformationCircleIcon} className="w-4 h-4 text-sky-600 shrink-0" />
+              <span>NFC card encoding is complete. Your branch will mark it Ready for Pickup shortly.</span>
+            </div>
+          )}
+
+          {nfcStage === "Ready for Pickup" && (
+            <div className="mt-3 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center gap-2">
+              <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                <strong>Ready for Pickup:</strong> Please collect the permanent driver NFC card from{" "}
+                <strong>{req.branch} Branch Office</strong>.
+              </span>
+            </div>
+          )}
+
+          {isHandedOver && (
+            <div className="mt-3 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center gap-2">
+              <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                <strong>Card Handed Over</strong>
+                {req.nfcIssuance?.handedOverAt
+                  ? ` on ${new Date(req.nfcIssuance.handedOverAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
+                  : ""}
+                {req.nfcIssuance?.handedOverTo ? ` to ${req.nfcIssuance.handedOverTo}` : ""}.
+              </span>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const steps = [
+      { name: "Request Submitted", detail: "KYC Documents Uploaded" },
+      { name: "Fee Paid", detail: isPaid ? "LKR 300 via Stripe" : "LKR 300 Pending" },
+      { name: "Branch Review", detail: isBranchReview ? `Reviewing by ${req.branch}` : "Pending Review" },
+      { name: "Approved & Active", detail: "Pass Activation" }
+    ];
+
+    let currentIdx = 0;
+    if (isBranchReview) {
+      currentIdx = 2;
+    } else if (isPaid) {
+      currentIdx = 2;
+    } else if (req.status === "Pending Payment") {
+      currentIdx = 1;
+    } else {
+      currentIdx = 0;
     }
 
     return (

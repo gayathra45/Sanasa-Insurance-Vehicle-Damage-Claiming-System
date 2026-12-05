@@ -1406,8 +1406,11 @@ export default function OptionalCardRequestsTab({
                             <span>All Cards Successfully Collected</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                            <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping" />
+                          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                            <span className="relative flex h-2 w-2 shrink-0">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600" />
+                            </span>
                             <span>Current Stage: {selectedOrder.status}</span>
                           </span>
                         )}
@@ -1415,14 +1418,14 @@ export default function OptionalCardRequestsTab({
                     </div>
 
                     {/* Stepper Timeline & Track */}
-                    <div className="relative pt-4 pb-2 overflow-x-auto">
+                    <div className="relative pt-1 pb-2 overflow-x-auto">
                       <div className="min-w-[540px] relative">
-                        {/* Base background track */}
-                        <div className="absolute top-[26px] left-[10%] right-[10%] h-1.5 bg-slate-200/80 rounded-full z-0" />
+                        {/* Base background track (centered on 48px icon below 32px badge slot: 32 + 24 - 3 = 53px) */}
+                        <div className="absolute top-[53px] left-[10%] right-[10%] h-1.5 bg-slate-200/80 rounded-full z-0" />
 
                         {/* Dynamic active filled progress track */}
                         <div
-                          className="absolute top-[26px] left-[10%] h-1.5 bg-gradient-to-r from-emerald-500 via-teal-500 to-blue-600 rounded-full z-0 transition-all duration-700 ease-out shadow-xs"
+                          className="absolute top-[53px] left-[10%] h-1.5 bg-gradient-to-r from-emerald-500 via-teal-500 to-blue-600 rounded-full z-0 transition-all duration-700 ease-out shadow-xs"
                           style={{
                             width: isRejected
                               ? "0%"
@@ -1451,12 +1454,14 @@ export default function OptionalCardRequestsTab({
                                 key={step.key}
                                 className="flex flex-col items-center text-center relative px-1 group"
                               >
-                                {/* Floating "Current" Badge */}
-                                {isCurrent && (
-                                  <span className="absolute -top-4.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-blue-600 text-[9px] font-black uppercase text-white shadow-xs tracking-wider whitespace-nowrap animate-bounce">
-                                    Current
-                                  </span>
-                                )}
+                                {/* Dedicated "Current" Badge Slot (prevents clipping & icon overlap) */}
+                                <div className="h-6 mb-2 flex items-center justify-center">
+                                  {isCurrent && (
+                                    <span className="px-2.5 py-0.5 rounded-full bg-blue-600 text-[9px] font-black uppercase text-white shadow-xs tracking-wider whitespace-nowrap">
+                                      Current
+                                    </span>
+                                  )}
+                                </div>
 
                                 {/* Node Icon Button */}
                                 <div
@@ -1517,8 +1522,11 @@ export default function OptionalCardRequestsTab({
                                       {stepTimestamp}
                                     </span>
                                   ) : isCurrent ? (
-                                    <span className="text-[9px] text-blue-600 font-semibold mt-1 flex items-center gap-1">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" />
+                                    <span className="text-[9px] text-blue-600 font-semibold mt-1 inline-flex items-center gap-1.5">
+                                      <span className="relative flex h-1.5 w-1.5 shrink-0">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-blue-600" />
+                                      </span>
                                       Active Now
                                     </span>
                                   ) : null}

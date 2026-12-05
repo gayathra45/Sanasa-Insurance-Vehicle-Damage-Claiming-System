@@ -93,6 +93,18 @@ interface ThirdPartyRequest {
     | "Terminated";
   payment: PaymentInfo;
   secureAccess?: SecureAccess;
+  nfcIssuance?: {
+    stage?: "Not Started" | "Branch Approved" | "NFC Encoding" | "NFC Encoded" | "Ready for Pickup" | "Handed Over";
+    encodingStartedAt?: string;
+    encodedAt?: string;
+    tagUid?: string;
+    readyForPickupAt?: string;
+    readyUpdatedBy?: string;
+    handedOverAt?: string;
+    handedOverTo?: string;
+    handedOverBy?: string;
+    handoverNotes?: string;
+  };
   branchReview?: {
     reviewedByStaffId?: string;
     reviewedByStaffName?: string;
@@ -171,6 +183,7 @@ export default function OfficeStaffThirdPartyPage() {
   const [toastMessage, setToastMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [sendingToNfcApp, setSendingToNfcApp] = useState(false);
+  const [updatingPermanentStage, setUpdatingPermanentStage] = useState(false);
   const [nfcTransferStatus, setNfcTransferStatus] = useState<{
     regId: string;
     cardId: string;
@@ -271,6 +284,41 @@ export default function OfficeStaffThirdPartyPage() {
       showToast(err.message || "Failed to send link to mobile app", "error");
     } finally {
       setSendingToNfcApp(false);
+    }
+  };
+
+  // Manually update Permanent Driver NFC Issuance stage (Ready for Pickup / Handed Over)
+  const handleUpdatePermanentNfcStage = async (
+    req: ThirdPartyRequest,
+    stage: "Ready for Pickup" | "Handed Over"
+  ) => {
+    if (!req) return;
+    setUpdatingPermanentStage(true);
+    try {
+      const res = await fetch(`${API_URL}/nfc-card/writer/permanent-stage/${req._id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stage,
+          staffName: staffInfo?.name || "Branch Staff",
+          branch,
+          handedOverTo: req.policyHolderName || req.driverDetails?.fullName || "Recipient"
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Failed to mark ${stage}`);
+
+      if (data.registration) {
+        setSelectedReq(data.registration);
+        setRequests((prev) =>
+          prev.map((r) => (r._id === data.registration._id ? data.registration : r))
+        );
+      }
+      showToast(`Driver pass ${req.requestReference} updated to "${stage}"!`, "success");
+    } catch (err: any) {
+      showToast(err.message || `Failed to update stage to ${stage}`, "error");
+    } finally {
+      setUpdatingPermanentStage(false);
     }
   };
 
@@ -1511,6 +1559,173 @@ export default function OfficeStaffThirdPartyPage() {
                       </button>
                     </div>
                   )}
+
+                  {/* 5-Step Permanent Driver NFC Card Issuance Lifecycle (Shown only after Branch Approval) */}
+                  {!selectedReq.secureAccess?.isRevoked && (() => {
+                    const liveTransfer =
+                      nfcTransferStatus?.regId === selectedReq._id ? nfcTransferStatus : null;
+                    const dbStage = selectedReq.nfcIssuance?.stage || "Not Started";
+
+                    // Derive effective stage combining DB nfcIssuance + live Socket.IO transfer state
+                    const isHandedOver = dbStage === "Handed Over";
+                    const isReadyForPickup = dbStage === "Ready for Pickup" || isHandedOver;
+                    const isEncoded =
+                      dbStage === "NFC Encoded" ||
+                      isReadyForPickup ||
+                      liveTransfer?.status === "Completed" ||
+                      liveTransfer?.status === "Verified";
+                    const isEncodingActive =
+                      !isEncoded &&
+                      (dbStage === "NFC Encoding" ||
+                        liveTransfer?.status === "Pending" ||
+                        liveTransfer?.status === "Received" ||
+                        liveTransfer?.status === "Writing");
+
+                    const permSteps = [
+                      {
+                        key: "submitted",
+                        label: "Request Submitted",
+                        sub: "Order Placed",
+                        completed: true,
+                        current: false
+                      },
+                      {
+                        key: "approved",
+                        label: "Branch Approved",
+                        sub: "Auto Verified",
+                        completed: true,
+                        current: !isEncodingActive && !isEncoded && !isReadyForPickup && !isHandedOver
+                      },
+                      {
+                        key: "encoding",
+                        label: "NFC Encoding",
+                        sub: isEncoded ? "Encoded ✓" : isEncodingActive ? "Writing Tag..." : "Auto Sync",
+                        completed: isEncoded,
+                        current: isEncodingActive
+                      },
+                      {
+                        key: "ready",
+                        label: "Ready for Pickup",
+                        sub: "Manual Update",
+                        completed: isHandedOver,
+                        current: isReadyForPickup && !isHandedOver
+                      },
+                      {
+                        key: "handed",
+                        label: "Handed Over",
+                        sub: "Manual Update",
+                        completed: isHandedOver,
+                        current: false
+                      }
+                    ];
+
+                    return (
+                      <div className="mt-3 pt-4 border-t border-emerald-200/80 space-y-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-black text-emerald-950 uppercase tracking-wider">
+                            NFC Card Issuance Lifecycle
+                          </span>
+                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white text-emerald-800 border border-emerald-200">
+                            {isHandedOver
+                              ? "Handed Over"
+                              : isReadyForPickup
+                              ? "Ready for Pickup"
+                              : isEncoded
+                              ? "NFC Encoded"
+                              : isEncodingActive
+                              ? "NFC Encoding Active"
+                              : "Branch Approved"}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-2 pt-1">
+                          {permSteps.map((st, idx) => (
+                            <div key={st.key} className="flex flex-col items-center text-center">
+                              <div
+                                className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all ${
+                                  st.completed
+                                    ? "bg-emerald-600 text-white shadow-xs"
+                                    : st.current
+                                    ? "bg-[#102A43] text-white ring-4 ring-blue-100"
+                                    : "bg-white border border-slate-300 text-slate-400"
+                                }`}
+                              >
+                                {st.completed ? "✓" : idx + 1}
+                              </div>
+                              <span
+                                className={`text-[10.5px] font-bold mt-1.5 leading-tight ${
+                                  st.current
+                                    ? "text-[#102A43]"
+                                    : st.completed
+                                    ? "text-emerald-900"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                {st.label}
+                              </span>
+                              <span
+                                className={`text-[9.5px] mt-0.5 ${
+                                  st.completed && st.key === "encoding"
+                                    ? "text-emerald-700 font-semibold"
+                                    : st.current
+                                    ? "text-blue-700 font-semibold"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                {st.sub}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Manual Branch Counter Controls for Ready for Pickup & Handed Over */}
+                        {!isHandedOver ? (
+                          <div className="p-3 rounded-xl bg-white/90 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <p className="text-[11px] text-slate-600 leading-snug">
+                              {isReadyForPickup
+                                ? "Card is ready at the branch counter. Confirm Handed Over once collected."
+                                : isEncoded
+                                ? "NFC encoding is complete. Manually mark Ready for Pickup when placed at the counter."
+                                : "Branch Approved & NFC Encoding update automatically. Mark Ready for Pickup when card is prepared."}
+                            </p>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {!isReadyForPickup && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdatePermanentNfcStage(selectedReq, "Ready for Pickup")}
+                                  disabled={updatingPermanentStage}
+                                  className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  <HugeiconsIcon icon={Building01Icon} className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{updatingPermanentStage ? "Updating..." : "Mark Ready for Pickup"}</span>
+                                </button>
+                              )}
+                              {isReadyForPickup && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdatePermanentNfcStage(selectedReq, "Handed Over")}
+                                  disabled={updatingPermanentStage}
+                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{updatingPermanentStage ? "Updating..." : "Confirm Handed Over"}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="px-3 py-2 rounded-lg bg-emerald-100/80 border border-emerald-300 text-[11px] text-emerald-900 font-semibold flex items-center justify-between gap-2">
+                            <span>✓ Physical NFC Card Handed Over to {selectedReq.nfcIssuance?.handedOverTo || "Policyholder"}</span>
+                            {selectedReq.nfcIssuance?.handedOverAt && (
+                              <span className="font-mono text-[10px]">
+                                {new Date(selectedReq.nfcIssuance.handedOverAt).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

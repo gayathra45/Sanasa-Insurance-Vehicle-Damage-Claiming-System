@@ -1833,6 +1833,20 @@ router.post("/writer/transfer-job", async (req, res) => {
 
       await job.save();
 
+      // Automatically advance Permanent Driver NFC issuance stage to "NFC Encoding"
+      if (
+        !reg.nfcIssuance?.stage ||
+        reg.nfcIssuance.stage === "Not Started" ||
+        reg.nfcIssuance.stage === "Branch Approved"
+      ) {
+        reg.nfcIssuance = {
+          ...(reg.nfcIssuance?.toObject ? reg.nfcIssuance.toObject() : reg.nfcIssuance || {}),
+          stage: "NFC Encoding",
+          encodingStartedAt: new Date()
+        };
+        await reg.save();
+      }
+
       emitNfcTransferJob(job);
       emitNfcTransferStatus(job);
 
@@ -2060,6 +2074,79 @@ router.get("/writer/pending-jobs", async (req, res) => {
 });
 
 /**
+ * POST /api/nfc-card/writer/permanent-stage/:registrationId
+ * Branch Staff manually updates Permanent Driver NFC issuance stage to "Ready for Pickup" or "Handed Over"
+ */
+router.post("/writer/permanent-stage/:registrationId", async (req, res) => {
+  try {
+    const { registrationId } = req.params;
+    const { stage, staffName, branch, handedOverTo, notes } = req.body;
+
+    if (!["Ready for Pickup", "Handed Over"].includes(stage)) {
+      return res.status(400).json({ error: "stage must be 'Ready for Pickup' or 'Handed Over'." });
+    }
+
+    const reg = await ThirdPartyRegistration.findById(registrationId);
+    if (!reg) {
+      return res.status(404).json({ error: "Permanent driver registration not found." });
+    }
+
+    if (branch && reg.branch && reg.branch.toLowerCase() !== String(branch).trim().toLowerCase()) {
+      return res.status(403).json({ error: "Unauthorized: Registration belongs to another branch." });
+    }
+
+    if (reg.status !== "Approved") {
+      return res.status(400).json({ error: "Only approved permanent driver registrations can update NFC pickup/handover status." });
+    }
+
+    const now = new Date();
+    const existingIssuance = reg.nfcIssuance?.toObject ? reg.nfcIssuance.toObject() : reg.nfcIssuance || {};
+
+    if (stage === "Ready for Pickup") {
+      reg.nfcIssuance = {
+        ...existingIssuance,
+        stage: "Ready for Pickup",
+        readyForPickupAt: now,
+        readyUpdatedBy: staffName || "Branch Staff"
+      };
+      await reg.save();
+
+      // Notify policyholder via SMS if phone is available
+      const notifyPhone = reg.policyHolderPhone || reg.driverDetails?.phoneNumber;
+      if (notifyPhone) {
+        sendSms({
+          phone: notifyPhone,
+          message: `[SANASA GENERAL INSURANCE]\nDear ${reg.policyHolderName || reg.driverDetails?.fullName || "Customer"},\nYour Permanent Driver NFC Card (${reg.requestReference}) for ${reg.driverDetails?.fullName || "driver"} is now READY FOR PICKUP at ${reg.branch || "your"} Branch.\nHotline: 0725 575 575`,
+          recipientType: "PolicyHolder",
+          recipientName: reg.policyHolderName || reg.driverDetails?.fullName || "",
+          eventType: "permanent_nfc_ready"
+        }).catch((e) => console.warn("Permanent NFC ready SMS error:", e.message));
+      }
+    } else if (stage === "Handed Over") {
+      reg.nfcIssuance = {
+        ...existingIssuance,
+        stage: "Handed Over",
+        readyForPickupAt: existingIssuance.readyForPickupAt || now,
+        handedOverAt: now,
+        handedOverTo: handedOverTo || reg.policyHolderName || reg.driverDetails?.fullName || "Recipient",
+        handedOverBy: staffName || "Branch Staff",
+        handoverNotes: notes || "Physical NFC card handed over at branch counter."
+      };
+      await reg.save();
+    }
+
+    return res.json({
+      success: true,
+      message: `Driver pass ${reg.requestReference} updated to ${stage}.`,
+      registration: reg
+    });
+  } catch (err) {
+    console.error("POST /writer/permanent-stage error:", err);
+    return res.status(500).json({ error: err.message || "Failed to update permanent driver NFC stage." });
+  }
+});
+
+/**
  * GET /api/nfc-card/writer/job-by-card/:cardId
  * Returns the latest NFC transfer job status for a cardId or permanent driver reference (e.g. TPR-2026-0001)
  */
@@ -2175,6 +2262,18 @@ router.post("/writer/complete", async (req, res) => {
         job.completedAt = now;
         await job.save();
         emitNfcTransferStatus(job);
+      }
+
+      // Automatically mark Permanent Driver NFC Encoding step as completed (NFC Encoded);
+      // Ready for Pickup and Handed Over remain manual branch updates.
+      if (reg.nfcIssuance?.stage !== "Ready for Pickup" && reg.nfcIssuance?.stage !== "Handed Over") {
+        reg.nfcIssuance = {
+          ...(reg.nfcIssuance?.toObject ? reg.nfcIssuance.toObject() : reg.nfcIssuance || {}),
+          stage: "NFC Encoded",
+          encodedAt: now,
+          tagUid: tagUid || reg.nfcIssuance?.tagUid || ""
+        };
+        await reg.save();
       }
 
       return res.json({

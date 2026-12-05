@@ -158,6 +158,22 @@ const thirdPartyRegistrationSchema = new mongoose.Schema(
       revokedAt: { type: Date, default: null },
       revokedBy: { type: String, default: "" }
     },
+    nfcIssuance: {
+      stage: {
+        type: String,
+        enum: ["Not Started", "Branch Approved", "NFC Encoding", "NFC Encoded", "Ready for Pickup", "Handed Over"],
+        default: "Not Started"
+      },
+      encodingStartedAt: { type: Date, default: null },
+      encodedAt: { type: Date, default: null },
+      tagUid: { type: String, default: "" },
+      readyForPickupAt: { type: Date, default: null },
+      readyUpdatedBy: { type: String, default: "" },
+      handedOverAt: { type: Date, default: null },
+      handedOverTo: { type: String, default: "" },
+      handedOverBy: { type: String, default: "" },
+      handoverNotes: { type: String, default: "" }
+    },
     accessLogs: [
       {
         accessedAt: { type: Date, default: Date.now },
