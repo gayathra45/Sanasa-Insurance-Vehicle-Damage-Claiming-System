@@ -3676,8 +3676,17 @@ export default function ThirdPartyPage() {
                   const isReady = order.status === "Ready for Collection";
                   const isCollected = order.status === "Collected";
                   const isPaid = order.payment?.status === "Paid";
-                  const steps = ["Request Submitted", "Approved", "Processing", "Ready for Collection", "Collected"];
-                  const currentIdx = steps.indexOf(order.status);
+                  const steps = [
+                    { key: "Request Submitted", label: "Request Submitted", sub: "Order Placed" },
+                    { key: "Approved", label: "Branch Approved", sub: "Auto Verified" },
+                    { key: "Processing", label: "NFC Encoding", sub: "Writing Tag" },
+                    { key: "Ready for Collection", label: "Ready for Pickup", sub: "At Branch Desk" },
+                    { key: "Collected", label: "Handed Over", sub: "Cards Received" }
+                  ];
+                  const currentIdx = steps.findIndex((s) => s.key === order.status);
+                  const allCardsEncoded =
+                    Boolean(order.issuedCards?.length) &&
+                    Boolean(order.issuedCards?.every((c: any) => c.isPrepared));
 
                   return (
                     <div
@@ -3709,20 +3718,30 @@ export default function ThirdPartyPage() {
                         <div className="pt-2 pb-1">
                           <div className="flex items-center justify-between relative">
                             {steps.map((st, i) => {
-                              const passed = currentIdx >= i;
-                              const isCurrent = order.status === st;
+                              const isEncodingDone = i === 2 && order.status === "Processing" && allCardsEncoded;
+                              const passed = currentIdx > i || isEncodingDone || (currentIdx === i && i === 4);
+                              const isCurrent = !isEncodingDone && order.status === st.key && i !== 4;
 
                               return (
-                                <div key={st} className="flex flex-col items-center flex-1 text-center relative z-10">
-                                  <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${
-                                    passed ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-500"
+                                <div key={st.key} className="flex flex-col items-center flex-1 text-center relative z-10 px-1">
+                                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all ${
+                                    passed
+                                      ? "bg-emerald-600 text-white shadow-xs"
+                                      : isCurrent
+                                      ? "bg-[#102A43] text-white ring-4 ring-blue-100"
+                                      : "bg-slate-200 text-slate-500"
                                   }`}>
                                     {passed ? "✓" : i + 1}
                                   </div>
-                                  <span className={`text-[10px] mt-1 font-medium ${
-                                    isCurrent ? "text-blue-700 font-bold" : passed ? "text-slate-800" : "text-slate-400"
+                                  <span className={`text-[10.5px] mt-1.5 font-bold leading-tight ${
+                                    isCurrent ? "text-blue-700" : passed ? "text-slate-800" : "text-slate-400"
                                   }`}>
-                                    {st}
+                                    {st.label}
+                                  </span>
+                                  <span className={`text-[9.5px] mt-0.5 ${
+                                    isEncodingDone ? "text-emerald-600 font-semibold" : isCurrent ? "text-blue-600" : "text-slate-400"
+                                  }`}>
+                                    {isEncodingDone ? "Encoded ✓" : st.sub}
                                   </span>
                                 </div>
                               );

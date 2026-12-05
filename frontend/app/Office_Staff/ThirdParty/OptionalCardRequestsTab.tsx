@@ -1344,8 +1344,8 @@ export default function OptionalCardRequestsTab({
 
             {/* Modal Content */}
             <div className="p-6 overflow-y-auto space-y-6 flex-1 text-slate-800 text-xs">
-              {/* Status Workflow Progression (Redesigned Enterprise Lifecycle Tracker) */}
-              {(() => {
+              {/* Status Workflow Progression (Shown only AFTER Branch confirms/approves the request) */}
+              {selectedOrder.status !== "Request Submitted" && (() => {
                 const stepKeys = [
                   "Request Submitted",
                   "Approved",
@@ -1356,6 +1356,9 @@ export default function OptionalCardRequestsTab({
                 const currentIdx = stepKeys.indexOf(selectedOrder.status);
                 const isRejected = selectedOrder.status === "Rejected";
                 const stageGuidance = getStageGuidance(selectedOrder);
+                const allCardsEncoded =
+                  Boolean(selectedOrder.issuedCards?.length) &&
+                  Boolean(selectedOrder.issuedCards?.every((c) => c.isPrepared));
 
                 const getStepTimestamp = (stepKey: string) => {
                   if (stepKey === "Request Submitted") {
@@ -1432,8 +1435,14 @@ export default function OptionalCardRequestsTab({
                         {/* 5 Stage Nodes */}
                         <div className="grid grid-cols-5 relative z-10 gap-2">
                           {LIFECYCLE_STEPS.map((step, idx) => {
-                            const isCompleted = !isRejected && currentIdx > idx;
-                            const isCurrent = !isRejected && (currentIdx === idx || (currentIdx === -1 && idx === 0));
+                            // Branch Approved (idx 1) and NFC Encoding (idx 2) update automatically;
+                            // when all physical cards are encoded during Processing, mark NFC Encoding as completed!
+                            const isEncodingDone = idx === 2 && selectedOrder.status === "Processing" && allCardsEncoded;
+                            const isCompleted = !isRejected && (currentIdx > idx || isEncodingDone);
+                            const isCurrent =
+                              !isRejected &&
+                              !isEncodingDone &&
+                              (currentIdx === idx || (currentIdx === -1 && idx === 0));
                             const isTerminatedHere = isRejected && idx === 0;
                             const stepTimestamp = getStepTimestamp(step.key);
 
@@ -1546,6 +1555,51 @@ export default function OptionalCardRequestsTab({
                         </p>
                       </div>
                     </div>
+
+                    {/* Manual Branch Staff Tracking Update Controls (Ready for Pickup & Handed Over) */}
+                    {!isRejected && selectedOrder.status !== "Collected" && (
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
+                            Manual Branch Counter Updates
+                          </span>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
+                            {selectedOrder.status === "Ready for Collection"
+                              ? "Cards are at the branch counter. Confirm Handed Over once collected by the policyholder."
+                              : allCardsEncoded
+                              ? "NFC encoding is automatically completed. Manually mark Ready for Pickup when placed at the counter."
+                              : "Branch Approved & NFC Encoding update automatically. Mark Ready for Pickup once physical cards are ready."}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {(selectedOrder.status === "Processing" || selectedOrder.status === "Approved") && (
+                            <button
+                              type="button"
+                              onClick={handleReadyForCollection}
+                              disabled={actionLoading}
+                              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <HugeiconsIcon icon={Building01Icon} className="w-3.5 h-3.5 shrink-0" />
+                              <span>{actionLoading ? "Updating..." : "Mark Ready for Pickup"}</span>
+                            </button>
+                          )}
+                          {selectedOrder.status === "Ready for Collection" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCollectorName(selectedOrder.policyHolderName || "");
+                                setShowCollectModal(true);
+                              }}
+                              disabled={actionLoading}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-3.5 h-3.5 shrink-0" />
+                              <span>Confirm Handed Over</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

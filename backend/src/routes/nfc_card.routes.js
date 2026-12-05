@@ -1935,6 +1935,20 @@ router.post("/writer/transfer-job", async (req, res) => {
 
     await job.save();
 
+    // Automatically advance order from Approved -> Processing (NFC Encoding) when sent to NFC Writer
+    if (order.status === "Approved") {
+      order.status = "Processing";
+      order.statusHistory = order.statusHistory || [];
+      order.statusHistory.push({
+        status: "Processing",
+        timestamp: new Date(),
+        updatedBy: staffName || "Branch Staff",
+        note: `Card ${cardId} sent to SANASA NFC Writer app — NFC Encoding started automatically.`
+      });
+      await order.save();
+      emitNfcOrderUpdated(order);
+    }
+
     // Broadcast transfer job via Socket.IO directly to paired staff and branch rooms
     emitNfcTransferJob(job);
     emitNfcTransferStatus(job);
@@ -2235,29 +2249,24 @@ router.post("/writer/complete", async (req, res) => {
         const preparedCount = (order.issuedCards || []).filter((c) => c.isPrepared).length;
         const totalCount = order.quantity || order.issuedCards?.length || 1;
 
-        // If all cards in the request are verified & prepared, auto-transition order to Ready for Collection!
-        if (preparedCount >= totalCount) {
-          order.status = "Ready for Collection";
-          order.statusHistory = order.statusHistory || [];
-          order.statusHistory.push({
-            status: "Ready for Collection",
-            timestamp: now,
-            updatedBy: staffName || "NFC Writer App",
-            note: `All ${totalCount} physical cards successfully written, verified, and ready for collection.`
-          });
-
-          // Send SMS notification to policyholder
-          if (order.policyHolderPhone) {
-            sendSms({
-              phone: order.policyHolderPhone,
-              message: `[SANASA GENERAL INSURANCE]\nDear ${order.policyHolderName},\nAll ${totalCount} Optional NFC Cards (${order.orderNumber}) have been successfully prepared and verified.\nThey are now READY FOR COLLECTION at ${order.branch} branch.\nHotline: 0725 575 575`,
-              recipientType: "PolicyHolder",
-              recipientName: order.policyHolderName,
-              eventType: "nfc_cards_ready"
-            }).catch((e) => console.warn("Cards ready SMS error:", e.message));
-          }
-        } else if (order.status !== "Processing") {
+        // Automatically complete NFC Encoding step in Processing; Ready for Pickup & Handed Over are updated manually by branch staff
+        if (order.status === "Approved" || order.status === "Request Submitted") {
           order.status = "Processing";
+        }
+
+        if (preparedCount >= totalCount) {
+          order.statusHistory = order.statusHistory || [];
+          const alreadyLoggedEncoded = order.statusHistory.some(
+            (h) => h.status === "Processing" && String(h.note || "").includes("All") && String(h.note || "").includes("encoded")
+          );
+          if (!alreadyLoggedEncoded) {
+            order.statusHistory.push({
+              status: "Processing",
+              timestamp: now,
+              updatedBy: staffName || "NFC Writer App",
+              note: `All ${totalCount} physical NFC card(s) encoded and verified. Ready for branch officer to manually mark Ready for Pickup.`
+            });
+          }
         }
 
         await order.save();
