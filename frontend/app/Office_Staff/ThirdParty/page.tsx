@@ -171,7 +171,14 @@ export default function OfficeStaffThirdPartyPage() {
   const [toastMessage, setToastMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [sendingToNfcApp, setSendingToNfcApp] = useState(false);
-  const [nfcTransferStatus, setNfcTransferStatus] = useState<{ regId: string; status: string; jobId?: string } | null>(null);
+  const [nfcTransferStatus, setNfcTransferStatus] = useState<{
+    regId: string;
+    cardId: string;
+    status: string;
+    jobId?: string;
+    tagUid?: string;
+    completedAt?: string;
+  } | null>(null);
 
   const showToast = (text: string, type: "success" | "error" = "success") => {
     setToastMessage({ text, type });
@@ -252,6 +259,7 @@ export default function OfficeStaffThirdPartyPage() {
 
       setNfcTransferStatus({
         regId: req._id,
+        cardId: req.requestReference || "",
         status: "Pending",
         jobId: data.job?.jobId
       });
@@ -287,7 +295,41 @@ export default function OfficeStaffThirdPartyPage() {
     fetchPairingStatus();
   }, [branch, fetchPairingStatus]);
 
-  // Socket.IO Real-Time listeners for Pairing
+  // Fetch latest NFC transfer job status whenever an Approved driver modal is opened
+  useEffect(() => {
+    if (!selectedReq || selectedReq.status !== "Approved" || !selectedReq.requestReference) {
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `${API_URL}/nfc-card/writer/job-by-card/${encodeURIComponent(selectedReq.requestReference)}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.job) {
+          setNfcTransferStatus({
+            regId: selectedReq._id,
+            cardId: data.job.cardId,
+            status: data.job.status,
+            jobId: data.job.jobId,
+            tagUid: data.job.tagUid || "",
+            completedAt: data.job.completedAt || ""
+          });
+        } else if (!cancelled) {
+          setNfcTransferStatus((prev) => (prev?.regId === selectedReq._id ? prev : null));
+        }
+      } catch {
+        // non-blocking
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedReq]);
+
+  // Socket.IO Real-Time listeners for Pairing & NFC Card Write Status
   useEffect(() => {
     const socket = getSocket();
     if (!socket) return;
@@ -299,17 +341,53 @@ export default function OfficeStaffThirdPartyPage() {
           deviceName: data.deviceName,
           pairedAt: data.pairedAt
         });
+        setShowPairModal(false);
         showToast(`NFC Writer Connected: ${data.deviceName || "Android Device"}`, "success");
       } else if (data.status === "Revoked" || data.status === "Expired") {
         setPairedDevice(null);
       }
     };
 
-    socket.on("pairing:updated", onPairingUpdated);
-    return () => {
-      socket.off("pairing:updated", onPairingUpdated);
+    const onTransferStatus = (job: any) => {
+      if (!job) return;
+      const matchesSelected =
+        selectedReq &&
+        (String(job.registrationId || "") === String(selectedReq._id) ||
+          (job.cardId && job.cardId === selectedReq.requestReference));
+
+      if (matchesSelected && selectedReq) {
+        setNfcTransferStatus({
+          regId: selectedReq._id,
+          cardId: job.cardId || selectedReq.requestReference,
+          status: job.status || "Pending",
+          jobId: job.jobId,
+          tagUid: job.tagUid || "",
+          completedAt: job.completedAt || ""
+        });
+
+        if (job.status === "Completed" || job.status === "Verified") {
+          showToast(
+            `NFC Card written & verified for ${selectedReq.requestReference}!`,
+            "success"
+          );
+        } else if (job.status === "Failed") {
+          showToast(
+            `NFC write failed for ${selectedReq.requestReference}: ${job.errorMessage || "Please retry."}`,
+            "error"
+          );
+        }
+      }
     };
-  }, [showToast]);
+
+    socket.on("nfc:pairing-updated", onPairingUpdated);
+    socket.on("pairing:updated", onPairingUpdated);
+    socket.on("nfc:transfer-status", onTransferStatus);
+    return () => {
+      socket.off("nfc:pairing-updated", onPairingUpdated);
+      socket.off("pairing:updated", onPairingUpdated);
+      socket.off("nfc:transfer-status", onTransferStatus);
+    };
+  }, [selectedReq]);
 
   // 1. Authenticate Staff Member
   useEffect(() => {
@@ -1361,15 +1439,37 @@ export default function OfficeStaffThirdPartyPage() {
                         type="button"
                         onClick={() => handleSendLinkToMobileApp(selectedReq)}
                         disabled={selectedReq.secureAccess?.isRevoked || sendingToNfcApp}
-                        className="px-3.5 py-2 bg-[#0f2d4a] hover:bg-[#1a3f63] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-xs"
+                        className={`px-3.5 py-2 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-xs ${
+                          nfcTransferStatus?.regId === selectedReq._id &&
+                          (nfcTransferStatus.status === "Completed" || nfcTransferStatus.status === "Verified")
+                            ? "bg-emerald-600 hover:bg-emerald-700"
+                            : nfcTransferStatus?.regId === selectedReq._id &&
+                              (nfcTransferStatus.status === "Writing" || nfcTransferStatus.status === "Received")
+                            ? "bg-amber-600 hover:bg-amber-700"
+                            : "bg-[#0f2d4a] hover:bg-[#1a3f63]"
+                        }`}
                         title={pairedDevice ? `Send directly to ${pairedDevice.deviceName || "NFC Writer App"}` : "Pair & send to SANASA NFC Writer mobile app"}
                       >
-                        <HugeiconsIcon icon={SmartPhone01Icon} className="w-3.5 h-3.5 shrink-0" />
+                        <HugeiconsIcon
+                          icon={
+                            nfcTransferStatus?.regId === selectedReq._id &&
+                            (nfcTransferStatus.status === "Completed" || nfcTransferStatus.status === "Verified")
+                              ? CheckmarkCircle01Icon
+                              : SmartPhone01Icon
+                          }
+                          className="w-3.5 h-3.5 shrink-0"
+                        />
                         <span>
                           {sendingToNfcApp
                             ? "Sending..."
                             : nfcTransferStatus?.regId === selectedReq._id
-                            ? `Sent (${nfcTransferStatus.status})`
+                            ? nfcTransferStatus.status === "Completed" || nfcTransferStatus.status === "Verified"
+                              ? "NFC Card Written"
+                              : nfcTransferStatus.status === "Writing"
+                              ? "Writing NFC..."
+                              : nfcTransferStatus.status === "Received"
+                              ? "Phone Received"
+                              : `Sent (${nfcTransferStatus.status})`
                             : "Send to Mobile App"}
                         </span>
                       </button>
@@ -1384,6 +1484,22 @@ export default function OfficeStaffThirdPartyPage() {
                       </button>
                     </div>
                   </div>
+
+                  {nfcTransferStatus?.regId === selectedReq._id &&
+                    (nfcTransferStatus.status === "Completed" || nfcTransferStatus.status === "Verified") && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-100/80 border border-emerald-300 text-xs text-emerald-900">
+                        <div className="flex items-center gap-1.5 font-semibold">
+                          <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>Physical NFC Card Written & Verified</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] font-mono text-emerald-800">
+                          {nfcTransferStatus.tagUid && <span>UID: {nfcTransferStatus.tagUid}</span>}
+                          {nfcTransferStatus.completedAt && (
+                            <span>• {new Date(nfcTransferStatus.completedAt).toLocaleString()}</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                   {!selectedReq.secureAccess?.isRevoked && (
                     <div className="flex justify-end pt-1">

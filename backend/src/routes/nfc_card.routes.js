@@ -2046,6 +2046,31 @@ router.get("/writer/pending-jobs", async (req, res) => {
 });
 
 /**
+ * GET /api/nfc-card/writer/job-by-card/:cardId
+ * Returns the latest NFC transfer job status for a cardId or permanent driver reference (e.g. TPR-2026-0001)
+ */
+router.get("/writer/job-by-card/:cardId", async (req, res) => {
+  try {
+    const cleanCardId = String(req.params.cardId || "").trim();
+    if (!cleanCardId) {
+      return res.status(400).json({ error: "cardId is required." });
+    }
+
+    const latestJob = await NfcTransferJob.findOne({ cardId: cleanCardId })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.json({
+      success: true,
+      job: latestJob || null
+    });
+  } catch (err) {
+    console.error("GET /writer/job-by-card error:", err);
+    return res.status(500).json({ error: "Failed to fetch transfer job status." });
+  }
+});
+
+/**
  * POST /api/nfc-card/writer/job-status
  * App updates status: Received -> Writing -> Failed
  */
