@@ -938,9 +938,9 @@ export default function OfficeStaffThirdPartyPage() {
             </button>
           </div>          {/* Filtering and Search Controls */}
           {/* Filtering and Search Controls */}
-          <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             {/* Status Tabs */}
-            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 xl:pb-0 flex-1 min-w-0">
               {[
                 { key: "all", label: "All" },
                 { key: "Pending Branch Approval", label: "Pending Approval", count: stats.pending },
@@ -1058,9 +1058,9 @@ export default function OfficeStaffThirdPartyPage() {
           ) : (
             /* VIEW MODE: LIST CARD ROWS (MATCHING ADMIN RENEWALS & POLICYHOLDERS) */
             <div className="w-full overflow-x-auto pb-6 [scrollbar-gutter:stable]">
-              <div className="min-w-[1040px] flex flex-col gap-2.5 pb-6">
+              <div className="min-w-[1080px] flex flex-col gap-2.5 pb-6">
                 {/* Proportional Grid Header */}
-                <div className="hidden md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1.3fr)] items-center gap-3.5 px-5 py-3 text-slate-500 font-bold text-[10px] uppercase tracking-wider select-none bg-slate-100/90 rounded-2xl border border-slate-200/90 border-l-[5px] border-l-transparent mb-1">
+                <div className="hidden md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.45fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_224px] items-center gap-3 px-5 py-3 text-slate-500 font-bold text-[10px] uppercase tracking-wider select-none bg-slate-100/90 rounded-2xl border border-slate-200/90 border-l-[5px] border-l-transparent mb-1">
                   <div>Driver &amp; Reference</div>
                   <div>Policyholder</div>
                   <div>Authorized Vehicle(s)</div>
@@ -1110,7 +1110,7 @@ export default function OfficeStaffThirdPartyPage() {
                   return (
                     <div
                       key={req._id}
-                      className={`bg-white border-l-[5px] ${borderAccentClass} bg-gradient-to-r ${gradientBgClass} border border-slate-200/90 rounded-2xl px-5 py-3.5 flex flex-col md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,1.3fr)] md:items-center gap-3.5 transition-all duration-200 shadow-2xs hover:shadow-md relative overflow-hidden group`}
+                      className={`bg-white border-l-[5px] ${borderAccentClass} bg-gradient-to-r ${gradientBgClass} border border-slate-200/90 rounded-2xl px-5 py-3.5 flex flex-col md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.45fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_224px] md:items-center gap-3 transition-all duration-200 shadow-2xs hover:shadow-md relative overflow-hidden group`}
                     >
                       {/* Col 1: Driver Identity & Reference */}
                       <div className="flex items-center gap-3 min-w-0 select-none">

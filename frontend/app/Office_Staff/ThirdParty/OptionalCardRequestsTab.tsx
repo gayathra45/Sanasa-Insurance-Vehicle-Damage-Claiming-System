@@ -1064,9 +1064,9 @@ export default function OptionalCardRequestsTab({
         </div>
       ) : (
         <div className="w-full overflow-x-auto pb-6 [scrollbar-gutter:stable]">
-          <div className="min-w-[1040px] flex flex-col gap-2.5 pb-6">
+          <div className="min-w-[1080px] flex flex-col gap-2.5 pb-6">
             {/* Proportional Grid Header */}
-            <div className="hidden md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.75fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.45fr)_minmax(0,1.4fr)] items-center gap-3.5 px-5 py-3 text-slate-500 font-bold text-[10px] uppercase tracking-wider select-none bg-slate-100/90 rounded-2xl border border-slate-200/90 border-l-[5px] border-l-transparent mb-1">
+            <div className="hidden md:grid md:grid-cols-[minmax(0,1.65fr)_minmax(0,1.65fr)_minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.45fr)_240px] items-center gap-3 px-5 py-3 text-slate-500 font-bold text-[10px] uppercase tracking-wider select-none bg-slate-100/90 rounded-2xl border border-slate-200/90 border-l-[5px] border-l-transparent mb-1">
               <div>Request &amp; Order ID</div>
               <div>Policyholder</div>
               <div>Cards &amp; Quantity</div>
@@ -1112,7 +1112,7 @@ export default function OptionalCardRequestsTab({
                 <div
                   key={order._id}
                   onClick={() => setSelectedOrder(order)}
-                  className={`bg-white border-l-[5px] ${borderAccentClass} bg-gradient-to-r ${gradientBgClass} border border-slate-200/90 rounded-2xl px-5 py-3.5 flex flex-col md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.75fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.45fr)_minmax(0,1.4fr)] md:items-center gap-3.5 transition-all duration-200 shadow-2xs hover:shadow-md relative overflow-hidden group cursor-pointer`}
+                  className={`bg-white border-l-[5px] ${borderAccentClass} bg-gradient-to-r ${gradientBgClass} border border-slate-200/90 rounded-2xl px-5 py-3.5 flex flex-col md:grid md:grid-cols-[minmax(0,1.65fr)_minmax(0,1.65fr)_minmax(0,0.95fr)_minmax(0,1.25fr)_minmax(0,1.45fr)_240px] md:items-center gap-3 transition-all duration-200 shadow-2xs hover:shadow-md relative overflow-hidden group cursor-pointer`}
                 >
                   {/* Col 1: Request & Order ID */}
                   <div className="flex items-center gap-3 min-w-0 select-none">
@@ -1202,7 +1202,7 @@ export default function OptionalCardRequestsTab({
 
                   {/* Col 6: Actions */}
                   <div
-                    className="flex items-center md:justify-end gap-1.5 flex-shrink-0"
+                    className="flex items-center md:justify-end gap-1.5 w-full min-w-0"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
