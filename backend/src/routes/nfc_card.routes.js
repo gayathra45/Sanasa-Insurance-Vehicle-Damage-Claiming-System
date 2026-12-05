@@ -16,7 +16,8 @@ import {
   emitNfcCardUpdated,
   emitNfcPairingUpdated,
   emitNfcTransferJob,
-  emitNfcTransferStatus
+  emitNfcTransferStatus,
+  emitThirdPartyRequestUpdated
 } from "../utils/socket.js";
 import { sendExpoPushMessages } from "../services/pushNotificationService.js";
 
@@ -1845,6 +1846,7 @@ router.post("/writer/transfer-job", async (req, res) => {
           encodingStartedAt: new Date()
         };
         await reg.save();
+        emitThirdPartyRequestUpdated(reg);
       }
 
       emitNfcTransferJob(job);
@@ -2135,6 +2137,8 @@ router.post("/writer/permanent-stage/:registrationId", async (req, res) => {
       await reg.save();
     }
 
+    emitThirdPartyRequestUpdated(reg);
+
     return res.json({
       success: true,
       message: `Driver pass ${reg.requestReference} updated to ${stage}.`,
@@ -2274,6 +2278,7 @@ router.post("/writer/complete", async (req, res) => {
           tagUid: tagUid || reg.nfcIssuance?.tagUid || ""
         };
         await reg.save();
+        emitThirdPartyRequestUpdated(reg);
       }
 
       return res.json({

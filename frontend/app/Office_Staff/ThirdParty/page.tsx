@@ -427,13 +427,28 @@ export default function OfficeStaffThirdPartyPage() {
       }
     };
 
+    const onThirdPartyRequestUpdated = (updatedReq: any) => {
+      if (!updatedReq?._id) return;
+      setRequests((prev) => {
+        const exists = prev.some((r) => r._id === updatedReq._id);
+        return exists
+          ? prev.map((r) => (r._id === updatedReq._id ? { ...r, ...updatedReq } : r))
+          : prev;
+      });
+      setSelectedReq((prev) =>
+        prev && prev._id === updatedReq._id ? { ...prev, ...updatedReq } : prev
+      );
+    };
+
     socket.on("nfc:pairing-updated", onPairingUpdated);
     socket.on("pairing:updated", onPairingUpdated);
     socket.on("nfc:transfer-status", onTransferStatus);
+    socket.on("third-party:request-updated", onThirdPartyRequestUpdated);
     return () => {
       socket.off("nfc:pairing-updated", onPairingUpdated);
       socket.off("pairing:updated", onPairingUpdated);
       socket.off("nfc:transfer-status", onTransferStatus);
+      socket.off("third-party:request-updated", onThirdPartyRequestUpdated);
     };
   }, [selectedReq]);
 
