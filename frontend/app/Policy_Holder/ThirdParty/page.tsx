@@ -1536,9 +1536,9 @@ export default function ThirdPartyPage() {
           >
             <HugeiconsIcon icon={Clock01Icon} className="w-4 h-4" strokeWidth={2} />
             <span>Card Orders & Tracking</span>
-            {nfcOrders.length > 0 && (
+            {(nfcOrders.length + requests.filter((r) => r.status !== "Terminated" && r.status !== "Cancelled").length) > 0 && (
               <span className="ml-1 px-2 py-0.5 text-[11px] bg-amber-100 text-amber-800 font-bold rounded-full">
-                {nfcOrders.length}
+                {nfcOrders.length + requests.filter((r) => r.status !== "Terminated" && r.status !== "Cancelled").length}
               </span>
             )}
           </button>
@@ -2441,6 +2441,42 @@ export default function ThirdPartyPage() {
                     <span>+ Add Permanent Driver</span>
                   </button>
                 </div>
+
+                {/* Quick Link to Card Orders & Branch Tracking (matches Optional NFC Cards UI) */}
+                {(() => {
+                  const activePermanentOrders = requests.filter(
+                    (r) =>
+                      r.status !== "Terminated" &&
+                      r.status !== "Rejected" &&
+                      r.status !== "Cancelled" &&
+                      r.nfcIssuance?.stage !== "Handed Over"
+                  );
+                  if (activePermanentOrders.length === 0) return null;
+                  return (
+                    <div className="p-4 bg-sky-50 border border-sky-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center font-bold shrink-0">
+                          <HugeiconsIcon icon={Clock01Icon} className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <span className="font-bold text-xs text-slate-900 block">
+                            Permanent Driver NFC Card Orders &amp; Branch Tracking
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            You have {activePermanentOrders.length} driver card order(s) under review, encoding, or ready for pickup.
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("orders")}
+                        className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl transition-all cursor-pointer border-none shrink-0"
+                      >
+                        View Order Tracking →
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {/* Table Directory Card */}
                 {requests.filter((r) => r.status !== "Terminated" && r.status !== "Rejected").length === 0 ? (
@@ -3814,26 +3850,194 @@ export default function ThirdPartyPage() {
               </div>
             </div>
 
-            {/* Orders List */}
-            {nfcOrders.length === 0 ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 shadow-xs">
-                <HugeiconsIcon icon={CreditCardIcon} className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-800">No NFC Card Orders Found</h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                  You haven't ordered any physical NFC cards yet. Place an order to receive reusable cards for temporary drivers.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setOrderNfcModalOpen(true)}
-                  className="mt-5 px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-bold transition-colors cursor-pointer border-none inline-flex items-center gap-2"
-                >
-                  <HugeiconsIcon icon={CreditCardIcon} className="w-4 h-4" />
-                  <span>Order Physical Cards (LKR 500 each)</span>
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {nfcOrders.map((order) => {
+            {/* Orders List (Permanent Driver Cards + Optional NFC Cards) */}
+            {(() => {
+              const permanentOrders = requests.filter(
+                (r) => r.status !== "Terminated" && r.status !== "Cancelled"
+              );
+
+              if (nfcOrders.length === 0 && permanentOrders.length === 0) {
+                return (
+                  <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 shadow-xs">
+                    <HugeiconsIcon icon={CreditCardIcon} className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                    <h3 className="text-base font-bold text-slate-800">No NFC Card Orders Found</h3>
+                    <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                      You haven't ordered any physical NFC cards or registered permanent drivers yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setOrderNfcModalOpen(true)}
+                      className="mt-5 px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-bold transition-colors cursor-pointer border-none inline-flex items-center gap-2"
+                    >
+                      <HugeiconsIcon icon={CreditCardIcon} className="w-4 h-4" />
+                      <span>Order Physical Cards (LKR 500 each)</span>
+                    </button>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-4">
+                  {/* Permanent Driver NFC Card Orders */}
+                  {permanentOrders.map((req) => {
+                    const isRejected = req.status === "Rejected";
+                    const isPaid = req.payment?.status === "Paid" || req.status === "Approved" || req.status === "Scheduled" || req.status === "Pending Branch Approval";
+                    const isApproved = req.status === "Approved" || req.status === "Scheduled" || req.status === "Temporarily Blocked" || req.status === "Pending Termination Approval";
+                    const nfcStage = req.nfcIssuance?.stage || (isApproved ? "Branch Approved" : "Not Started");
+                    const isEncodingActive = isApproved && nfcStage === "NFC Encoding";
+                    const isEncoded = isApproved && (nfcStage === "NFC Encoded" || nfcStage === "Ready for Pickup" || nfcStage === "Handed Over");
+                    const isReady = isApproved && nfcStage === "Ready for Pickup";
+                    const isHandedOver = isApproved && nfcStage === "Handed Over";
+
+                    const permSteps = [
+                      {
+                        key: "submitted",
+                        label: "Request Submitted",
+                        sub: "Order Placed",
+                        passed: isApproved,
+                        current: !isApproved
+                      },
+                      {
+                        key: "approved",
+                        label: "Branch Approved",
+                        sub: "Auto Verified",
+                        passed: isEncodingActive || isEncoded || isReady || isHandedOver,
+                        current: isApproved && !isEncodingActive && !isEncoded && !isReady && !isHandedOver
+                      },
+                      {
+                        key: "encoding",
+                        label: "NFC Encoding",
+                        sub: isEncoded ? "Encoded ✓" : "Writing Tag",
+                        passed: isEncoded,
+                        current: isEncodingActive
+                      },
+                      {
+                        key: "ready",
+                        label: "Ready for Pickup",
+                        sub: "At Branch Desk",
+                        passed: isHandedOver,
+                        current: isReady
+                      },
+                      {
+                        key: "handed",
+                        label: "Handed Over",
+                        sub: "Card Received",
+                        passed: isHandedOver,
+                        current: false
+                      }
+                    ];
+                    const permProgressSteps = isHandedOver
+                      ? 4
+                      : isReady
+                      ? 3
+                      : isEncoded || isEncodingActive
+                      ? 2
+                      : isApproved
+                      ? 1
+                      : 0;
+
+                    return (
+                      <div
+                        key={req._id}
+                        className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-4"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-black text-[#102A43]">
+                              {req.requestReference}
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                              Permanent Driver Card (LKR {req.fee?.toLocaleString() || "300"})
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                              {req.driverDetails?.fullName || "Driver"}
+                            </span>
+                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              isPaid ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-700 border border-amber-200"
+                            }`}>
+                              {isPaid ? "Paid" : "Pending Payment"}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <span className="text-xs text-slate-400">
+                              Submitted on {new Date(req.createdAt).toLocaleDateString("en-LK", { timeZone: "Asia/Colombo", month: "short", day: "numeric", year: "numeric" })}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedDriverDetail(req);
+                                setActiveTab("permanent");
+                              }}
+                              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer bg-transparent border-none p-0"
+                            >
+                              View Dossier →
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isRejected ? (
+                          <div className="pt-2 pb-1">
+                            <div className="flex items-start justify-between relative">
+                              <div className="absolute top-3.5 left-[10%] right-[10%] h-0.5 bg-slate-200 z-0" />
+                              <div
+                                className="absolute top-3.5 left-[10%] h-0.5 bg-emerald-500 z-0 transition-all duration-300"
+                                style={{ width: `${(permProgressSteps / 4) * 80}%` }}
+                              />
+                              {permSteps.map((st, i) => (
+                                <div key={st.key} className="flex flex-col items-center flex-1 text-center relative z-10 px-1">
+                                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all ${
+                                    st.passed
+                                      ? "bg-emerald-600 text-white shadow-xs"
+                                      : st.current
+                                      ? "bg-[#102A43] text-white ring-4 ring-blue-100"
+                                      : "bg-slate-200 text-slate-500"
+                                  }`}>
+                                    {st.passed ? "✓" : i + 1}
+                                  </div>
+                                  <span className={`text-[10.5px] mt-1.5 font-bold leading-tight ${
+                                    st.current ? "text-blue-700" : st.passed ? "text-slate-800" : "text-slate-400"
+                                  }`}>
+                                    {st.label}
+                                  </span>
+                                  <span className={`text-[9.5px] mt-0.5 ${
+                                    st.key === "encoding" && isEncoded ? "text-emerald-600 font-semibold" : st.current ? "text-blue-600" : "text-slate-400"
+                                  }`}>
+                                    {st.sub}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800">
+                            <strong>Request Rejected by Branch:</strong> {req.branchReview?.rejectionReason || "Requirements not met."}
+                          </div>
+                        )}
+
+                        {isReady && (
+                          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
+                            <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-5 h-5 text-emerald-600 shrink-0" />
+                            <div>
+                              <strong className="block text-sm">Ready for Collection!</strong>
+                              <span className="text-emerald-800 text-[11px]">
+                                The permanent driver NFC card for <strong>{req.driverDetails?.fullName}</strong> has been encoded and verified. You can collect it at the <strong>{req.branch || "Galle"} Branch</strong>.
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        {isHandedOver && req.nfcIssuance?.handedOverAt && (
+                          <div className="text-[11px] text-slate-500">
+                            Handed over on {new Date(req.nfcIssuance.handedOverAt).toLocaleDateString("en-LK", { timeZone: "Asia/Colombo" })} to {req.nfcIssuance.handedOverTo || "Policyholder"}.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Optional NFC Card Orders */}
+                  {nfcOrders.map((order) => {
                   const isRejected = order.status === "Rejected";
                   const isReady = order.status === "Ready for Collection";
                   const isCollected = order.status === "Collected";
@@ -3878,7 +4082,12 @@ export default function ThirdPartyPage() {
                       {/* Status Stepper */}
                       {!isRejected ? (
                         <div className="pt-2 pb-1">
-                          <div className="flex items-center justify-between relative">
+                          <div className="flex items-start justify-between relative">
+                            <div className="absolute top-3.5 left-[10%] right-[10%] h-0.5 bg-slate-200 z-0" />
+                            <div
+                              className="absolute top-3.5 left-[10%] h-0.5 bg-emerald-500 z-0 transition-all duration-300"
+                              style={{ width: `${(Math.max(0, currentIdx) / 4) * 80}%` }}
+                            />
                             {steps.map((st, i) => {
                               const isEncodingDone = i === 2 && order.status === "Processing" && allCardsEncoded;
                               const passed = currentIdx > i || isEncodingDone || (currentIdx === i && i === 4);
@@ -3938,7 +4147,8 @@ export default function ThirdPartyPage() {
                   );
                 })}
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </main>
