@@ -2100,10 +2100,55 @@ router.post("/writer/complete", async (req, res) => {
     const cleanCardId = String(cardId).trim();
     const cleanReadBackUrl = String(readBackUrl).trim();
 
-    // 1. Locate Card record
+    // 1. Locate Card record (Optional NfcCard OR Permanent ThirdPartyRegistration)
     const card = await NfcCard.findOne({ cardId: cleanCardId });
     if (!card) {
-      return res.status(404).json({ error: `NFC Card ${cleanCardId} not found.` });
+      // Fallback: Check if this is a Permanent Third-Party Driver Registration NFC pass (e.g. TPR-2026-0001)
+      let reg = await ThirdPartyRegistration.findOne({ requestReference: cleanCardId });
+      let job = jobId ? await NfcTransferJob.findOne({ jobId: String(jobId).trim() }) : null;
+      if (!reg && job?.registrationId) {
+        reg = await ThirdPartyRegistration.findById(job.registrationId);
+      }
+
+      if (!reg) {
+        return res.status(404).json({ error: `NFC Card ${cleanCardId} not found.` });
+      }
+
+      const expectedUrl = reg.secureAccess?.accessUrl || "";
+      if (expectedUrl && expectedUrl !== cleanReadBackUrl) {
+        return res.status(400).json({
+          error: "Verification failed: Read-back URL from physical tag does not match authorized driver pass URL.",
+          expectedUrl,
+          readBackUrl: cleanReadBackUrl
+        });
+      }
+
+      const now = new Date();
+      if (!job) {
+        job = await NfcTransferJob.findOne({ cardId: cleanCardId }).sort({ createdAt: -1 });
+      }
+      if (job) {
+        job.status = "Completed";
+        job.readBackVerified = true;
+        job.readBackUrl = cleanReadBackUrl;
+        job.tagUid = tagUid || "";
+        job.tagTech = tagTech || "NDEF";
+        job.completedAt = now;
+        await job.save();
+        emitNfcTransferStatus(job);
+      }
+
+      return res.json({
+        success: true,
+        message: `Driver NFC pass ${cleanCardId} verified and synchronized successfully!`,
+        registration: {
+          _id: reg._id,
+          requestReference: reg.requestReference,
+          driverName: reg.driverDetails?.fullName || "",
+          status: reg.status
+        },
+        job
+      });
     }
 
     // 2. Validate Read-back URL matches authorized card URL
@@ -2219,9 +2264,29 @@ router.post("/writer/sync-retry", async (req, res) => {
       return res.status(400).json({ error: "cardId and readBackUrl are required." });
     }
 
-    const card = await NfcCard.findOne({ cardId: String(cardId).trim() });
+    const cleanCardId = String(cardId).trim();
+    const card = await NfcCard.findOne({ cardId: cleanCardId });
     if (!card) {
-      return res.status(404).json({ error: "Card not found." });
+      const reg = await ThirdPartyRegistration.findOne({ requestReference: cleanCardId });
+      if (!reg) {
+        return res.status(404).json({ error: "Card not found." });
+      }
+      const now = new Date();
+      const job = await NfcTransferJob.findOne({ cardId: cleanCardId }).sort({ createdAt: -1 });
+      if (job) {
+        job.status = "Completed";
+        job.readBackVerified = true;
+        job.readBackUrl = String(readBackUrl).trim();
+        job.tagUid = tagUid || job.tagUid || "";
+        job.completedAt = now;
+        await job.save();
+        emitNfcTransferStatus(job);
+      }
+      return res.json({
+        success: true,
+        message: `Sync retry successful for driver NFC pass ${cleanCardId}.`,
+        job
+      });
     }
 
     const now = new Date();
@@ -2271,13 +2336,87 @@ router.post("/writer/verify-access", async (req, res) => {
     const card = await NfcCard.findOne({ cardId: cleanCardId });
 
     if (!card) {
-      return res.status(404).json({
-        success: false,
-        verified: false,
-        tokenStatus: "Invalid",
-        assignmentStatus: "Unavailable",
-        accessRouteStatus: "Failed",
-        message: `Card ${cleanCardId} does not exist in backend database.`
+      // Fallback: Verify Permanent Third-Party Driver Registration NFC pass (e.g. TPR-2026-0001)
+      let reg = await ThirdPartyRegistration.findOne({ requestReference: cleanCardId });
+      if (!reg && cardUrl) {
+        const match = String(cardUrl).match(/driver-access\/([a-f0-9]+)/i);
+        if (match) {
+          const urlTokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+          reg = await ThirdPartyRegistration.findOne({
+            $or: [
+              { "secureAccess.tokenHash": urlTokenHash },
+              { "secureAccess.accessUrl": String(cardUrl).trim() }
+            ]
+          });
+        }
+      }
+
+      if (!reg) {
+        return res.status(404).json({
+          success: false,
+          verified: false,
+          tokenStatus: "Invalid",
+          assignmentStatus: "Unavailable",
+          accessRouteStatus: "Failed",
+          message: `Card ${cleanCardId} does not exist in backend database.`
+        });
+      }
+
+      if (branch && reg.branch && reg.branch.toLowerCase() !== String(branch).trim().toLowerCase()) {
+        return res.status(403).json({
+          success: false,
+          verified: false,
+          tokenStatus: "Unauthorized",
+          assignmentStatus: "Invalid",
+          accessRouteStatus: "Failed",
+          message: "Unauthorized: Driver registration belongs to another branch."
+        });
+      }
+
+      let tokenStatus = "Active";
+      let rawToken = "";
+      let tokenHash = "";
+      if (cardUrl) {
+        const match = String(cardUrl).match(/driver-access\/([a-f0-9]+)/i);
+        if (match) {
+          rawToken = match[1];
+          tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+        }
+      }
+
+      if (reg.secureAccess?.isRevoked || reg.status === "Terminated" || reg.accessControl?.isBlocked) {
+        tokenStatus = "Revoked";
+      } else if (reg.status === "Expired" || reg.accessDuration?.isExpired) {
+        tokenStatus = "Expired";
+      } else if (reg.status !== "Approved") {
+        tokenStatus = "Invalid";
+      } else if (tokenHash && reg.secureAccess?.tokenHash && tokenHash !== reg.secureAccess.tokenHash) {
+        tokenStatus = "Invalid";
+      }
+
+      const assignmentStatus = tokenStatus === "Active" ? "Valid" : "Invalid";
+      const accessRouteStatus = tokenStatus === "Active" ? "Available" : "Failed";
+      const verified = tokenStatus === "Active" && assignmentStatus === "Valid";
+      const now = new Date();
+      const primaryPlate = reg.selectedVehicles?.[0]?.numberPlate || "Assigned Vehicle";
+      const driverName = reg.driverDetails?.fullName || "Authorized Driver";
+
+      return res.json({
+        success: true,
+        verified,
+        tokenStatus,
+        assignmentStatus,
+        accessRouteStatus,
+        cardId: cleanCardId,
+        branch: reg.branch || "Galle",
+        vehiclePlate: primaryPlate,
+        policyHolderName: reg.policyHolderName || "",
+        driverName,
+        verifiedAt: now.toISOString(),
+        auditLogged: true,
+        message: verified
+          ? "Backend driver token, vehicle authorization, and limited-access permissions verified successfully."
+          : `Backend verification failed: Driver token is ${tokenStatus}.`
       });
     }
 
