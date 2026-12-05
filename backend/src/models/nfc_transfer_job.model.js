@@ -12,7 +12,15 @@ const nfcTransferJobSchema = new mongoose.Schema(
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "NfcCardOrder",
-      required: true,
+      required: false,
+      default: null,
+      index: true
+    },
+    registrationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ThirdPartyRegistration",
+      required: false,
+      default: null,
       index: true
     },
     orderNumber: {

@@ -8,6 +8,7 @@ import NfcTransferJob from "../models/nfc_transfer_job.model.js";
 import OtpVerification from "../models/otp_verification.model.js";
 import User from "../models/user.model.js";
 import Claim from "../models/claim.model.js";
+import ThirdPartyRegistration from "../models/third_party_registration.model.js";
 import { sendSms, normalizeSriLankanPhone } from "../services/smsService.js";
 import { uploadToCloudinary } from "../utils/upload.js";
 import {
@@ -1782,9 +1783,104 @@ router.post("/writer/pairing/unpair", async (req, res) => {
  */
 router.post("/writer/transfer-job", async (req, res) => {
   try {
-    const { orderId, cardId, staffId, staffName, branch } = req.body;
+    const { orderId, cardId, registrationId, staffId, staffName, branch } = req.body;
+
+    // ── FLOW A: Permanent Third-Party Driver Registration NFC Link Transfer ──
+    if (registrationId && !orderId) {
+      const reg = await ThirdPartyRegistration.findById(registrationId);
+      if (!reg) {
+        return res.status(404).json({ error: "Third-party driver registration not found." });
+      }
+      if (branch && reg.branch && reg.branch.toLowerCase() !== String(branch).trim().toLowerCase()) {
+        return res.status(403).json({ error: "Unauthorized: Registration belongs to another branch." });
+      }
+      if (reg.status !== "Approved") {
+        return res.status(400).json({ error: "Only approved driver registrations can be sent to the NFC Writer app." });
+      }
+      if (reg.secureAccess?.isRevoked) {
+        return res.status(400).json({ error: "This driver's access token has been revoked." });
+      }
+      const driverAccessUrl = reg.secureAccess?.accessUrl || "";
+      if (!driverAccessUrl) {
+        return res.status(400).json({ error: "Driver access URL has not been generated yet." });
+      }
+
+      const refCode = reg.requestReference || `TPR-${String(reg._id).slice(-6).toUpperCase()}`;
+      const jobId = `JOB-NFC-${Date.now().toString().slice(-6)}${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min TTL
+      const targetBranch = reg.branch || branch || "Galle";
+      const displayName = reg.driverDetails?.fullName || reg.policyHolderName || "Authorized Driver";
+
+      await NfcTransferJob.updateMany(
+        { cardId: refCode, status: { $in: ["Pending", "Received", "Writing"] } },
+        { $set: { status: "Cancelled" } }
+      );
+
+      const job = new NfcTransferJob({
+        jobId,
+        orderId: null,
+        registrationId: reg._id,
+        orderNumber: refCode,
+        cardId: refCode,
+        cardUrl: driverAccessUrl,
+        policyHolderName: displayName,
+        branch: targetBranch,
+        staffId: staffId || "branch-staff",
+        staffName: staffName || "Branch Staff",
+        status: "Pending",
+        expiresAt
+      });
+
+      await job.save();
+
+      emitNfcTransferJob(job);
+      emitNfcTransferStatus(job);
+
+      try {
+        const activePairings = await NfcWriterPairing.find({
+          status: "Paired",
+          branch: new RegExp(`^${targetBranch}$`, "i"),
+          pushToken: { $exists: true, $ne: "" }
+        }).lean();
+
+        const messages = activePairings
+          .map((p) => ({
+            to: p.pushToken,
+            title: "New Driver NFC Link Transferred",
+            body: `Driver pass ${refCode} (${displayName}) is ready to write on your NFC Writer app.`,
+            data: {
+              jobId: job.jobId,
+              cardId: job.cardId,
+              cardUrl: job.cardUrl,
+              registrationId: String(reg._id),
+              orderNumber: job.orderNumber,
+              policyHolderName: job.policyHolderName
+            },
+            sound: "default",
+            priority: "high",
+            channelId: "default"
+          }))
+          .filter((m) => m.to && m.to.length > 0);
+
+        if (messages.length > 0) {
+          sendExpoPushMessages(messages).catch((err) =>
+            console.warn("NFC Push send error:", err.message)
+          );
+        }
+      } catch (pushErr) {
+        console.warn("NFC push notification dispatch warning:", pushErr.message);
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: `Driver link ${refCode} sent to paired NFC Writer phone.`,
+        job
+      });
+    }
+
+    // ── FLOW B: Optional NFC Card Order Transfer (Existing Flow) ──
     if (!orderId || !cardId) {
-      return res.status(400).json({ error: "orderId and cardId are required." });
+      return res.status(400).json({ error: "orderId and cardId (or registrationId) are required." });
     }
 
     const order = await NfcCardOrder.findById(orderId);

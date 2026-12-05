@@ -170,6 +170,8 @@ export default function OfficeStaffThirdPartyPage() {
   // Feedback notifications
   const [toastMessage, setToastMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [sendingToNfcApp, setSendingToNfcApp] = useState(false);
+  const [nfcTransferStatus, setNfcTransferStatus] = useState<{ regId: string; status: string; jobId?: string } | null>(null);
 
   const showToast = (text: string, type: "success" | "error" = "success") => {
     setToastMessage({ text, type });
@@ -222,6 +224,45 @@ export default function OfficeStaffThirdPartyPage() {
       showToast(err.message || "Failed to generate pairing code", "error");
     } finally {
       setPairingLoading(false);
+    }
+  };
+
+  // Send Permanent Driver NFC Access Link to Paired Mobile NFC Writer App
+  const handleSendLinkToMobileApp = async (req: ThirdPartyRequest) => {
+    if (!req || req.status !== "Approved" || req.secureAccess?.isRevoked) return;
+    if (!pairedDevice) {
+      showToast("Please pair your SANASA NFC Writer mobile app first.", "error");
+      handleGeneratePairingCode();
+      return;
+    }
+    setSendingToNfcApp(true);
+    try {
+      const res = await fetch(`${API_URL}/nfc-card/writer/transfer-job`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          registrationId: req._id,
+          staffId: staffInfo?._id || "branch-staff",
+          staffName: staffInfo?.name || "Branch Staff",
+          branch
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to send link to NFC Writer app");
+
+      setNfcTransferStatus({
+        regId: req._id,
+        status: "Pending",
+        jobId: data.job?.jobId
+      });
+      showToast(
+        `Driver link (${req.requestReference}) sent to ${pairedDevice.deviceName || "NFC Writer App"}! Tap NFC card on phone to write.`,
+        "success"
+      );
+    } catch (err: any) {
+      showToast(err.message || "Failed to send link to mobile app", "error");
+    } finally {
+      setSendingToNfcApp(false);
     }
   };
 
@@ -1308,21 +1349,40 @@ export default function OfficeStaffThirdPartyPage() {
                     Cryptographically generated secure token link prepared for the authorized third-party driver:
                   </p>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="text"
                       readOnly
                       value={selectedReq.secureAccess?.accessUrl || "Token generated"}
-                      className="flex-1 px-3 py-2 text-xs font-mono bg-white border border-emerald-300 rounded-lg text-slate-800 select-all focus:outline-none"
+                      className="flex-1 px-3 py-2 text-xs font-mono bg-white border border-emerald-300 rounded-lg text-slate-800 select-all focus:outline-none min-w-0"
                     />
-                    <button
-                      onClick={() => handleCopyUrl(selectedReq.secureAccess?.accessUrl || "")}
-                      disabled={selectedReq.secureAccess?.isRevoked}
-                      className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                    >
-                      <HugeiconsIcon icon={Copy01Icon} className="w-3.5 h-3.5" />
-                      <span>{copiedToken ? "Copied!" : "Copy URL"}</span>
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSendLinkToMobileApp(selectedReq)}
+                        disabled={selectedReq.secureAccess?.isRevoked || sendingToNfcApp}
+                        className="px-3.5 py-2 bg-[#0f2d4a] hover:bg-[#1a3f63] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-xs"
+                        title={pairedDevice ? `Send directly to ${pairedDevice.deviceName || "NFC Writer App"}` : "Pair & send to SANASA NFC Writer mobile app"}
+                      >
+                        <HugeiconsIcon icon={SmartPhone01Icon} className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {sendingToNfcApp
+                            ? "Sending..."
+                            : nfcTransferStatus?.regId === selectedReq._id
+                            ? `Sent (${nfcTransferStatus.status})`
+                            : "Send to Mobile App"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyUrl(selectedReq.secureAccess?.accessUrl || "")}
+                        disabled={selectedReq.secureAccess?.isRevoked}
+                        className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shadow-xs"
+                      >
+                        <HugeiconsIcon icon={Copy01Icon} className="w-3.5 h-3.5 shrink-0" />
+                        <span>{copiedToken ? "Copied!" : "Copy URL"}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {!selectedReq.secureAccess?.isRevoked && (
