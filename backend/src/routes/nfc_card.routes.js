@@ -224,7 +224,7 @@ router.post("/checkout-session", async (req, res) => {
     }
 
     const stripe = getStripe();
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
 
     const unitAmountSubunits = Math.round(order.totalAmount * 100);
 
@@ -449,7 +449,7 @@ router.post("/branch/approve/:orderId", async (req, res) => {
       });
     }
 
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
     const now = new Date();
     const issuedList = [];
 
@@ -889,7 +889,7 @@ router.post("/branch/reissue-card-url/:cardId", async (req, res) => {
     const now = new Date();
     const rawToken = crypto.randomBytes(32).toString("hex");
     const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
     const newAccessUrl = `${frontendUrl}/driver-access/${rawToken}`;
 
     // Update Card record
@@ -1270,7 +1270,7 @@ router.post("/assign-driver", async (req, res) => {
     const rawToken = crypto.randomBytes(32).toString("hex");
     const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
 
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
     const accessUrl = `${frontendUrl}/driver-access/${rawToken}`;
 
     const now = new Date();
@@ -1921,7 +1921,7 @@ router.post("/writer/transfer-job", async (req, res) => {
     }
 
     if (!cardUrl) {
-      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+      const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
       const rawToken = crypto.randomBytes(32).toString("hex");
       cardUrl = `${frontendUrl}/driver-access/${rawToken}`;
     }

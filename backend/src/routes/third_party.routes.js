@@ -2383,8 +2383,19 @@ router.get("/driver-pass/:token", async (req, res) => {
     const card = await NfcCard.findOne({ "currentAssignment.tokenHash": tokenHash });
     if (card) {
       const asg = card.currentAssignment;
-      if (!asg || !asg.assignmentId || card.status === "Available") {
-        return res.status(404).json({ error: "No active driver assignment found on this card." });
+      if (!asg || !asg.assignmentId || card.status === "Available" || card.status === "Pending Preparation") {
+        return res.status(200).json({
+          success: true,
+          unassignedCard: true,
+          card: {
+            cardId: card.cardId,
+            status: card.status,
+            branch: card.branch,
+            policyHolderName: card.policyHolderName,
+            verificationToken: token.substring(0, 12).toUpperCase()
+          },
+          message: "This SANASA Optional NFC Card is verified and active. No temporary driver is currently assigned."
+        });
       }
 
       if (card.status === "Terminated" || asg.status === "Terminated") {
@@ -2746,8 +2757,19 @@ router.post("/driver-session", async (req, res) => {
     const card = await NfcCard.findOne({ "currentAssignment.tokenHash": tokenHash });
     if (card) {
       const asg = card.currentAssignment;
-      if (!asg || !asg.assignmentId || card.status === "Available") {
-        return res.status(404).json({ error: "No active driver assignment found on this card." });
+      if (!asg || !asg.assignmentId || card.status === "Available" || card.status === "Pending Preparation") {
+        return res.status(200).json({
+          success: true,
+          unassignedCard: true,
+          card: {
+            cardId: card.cardId,
+            status: card.status,
+            branch: card.branch,
+            policyHolderName: card.policyHolderName,
+            verificationToken: token.substring(0, 12).toUpperCase()
+          },
+          message: "This SANASA Optional NFC Card is verified and active. No temporary driver is currently assigned."
+        });
       }
 
       if (card.status === "Terminated" || asg.status === "Terminated") {

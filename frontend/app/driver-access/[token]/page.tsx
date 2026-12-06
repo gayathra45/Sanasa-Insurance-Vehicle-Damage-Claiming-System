@@ -562,6 +562,7 @@ export default function ThirdPartyDriverPortalPage() {
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unassignedCard, setUnassignedCard] = useState<any | null>(null);
   const [isLoggedOut, setIsLoggedOut] = useState(false);
 
   // Active Tab
@@ -841,6 +842,11 @@ export default function ThirdPartyDriverPortalPage() {
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || "Failed to establish secure driver session.");
+        }
+
+        if (data.unassignedCard) {
+          setUnassignedCard(data.card || { cardId: "SANASA-NFC", status: "Available" });
+          return;
         }
 
         setSessionToken(data.sessionToken);
@@ -1831,6 +1837,66 @@ export default function ThirdPartyDriverPortalPage() {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-slate-800 select-none">
         <SimpleLoader message="Verifying Authorized Driver Pass..." theme="blue" />
+      </div>
+    );
+  }
+
+  // Verified Unassigned Optional NFC Card Screen (before Policyholder assigns a temporary driver)
+  if (unassignedCard) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col justify-between font-sans select-none">
+        <div className="bg-[#0B1E32] text-white text-xs px-6 py-2.5 flex justify-between items-center">
+          <div className="flex items-center gap-2">
+            <HugeiconsIcon icon={Call02Icon} className="w-3.5 h-3.5 text-cyan-400" />
+            <span>24H Customer Hotline: +94 112 003 000</span>
+          </div>
+          <span>Sanasa General Insurance</span>
+        </div>
+
+        <div className="max-w-md w-full mx-auto my-auto p-6">
+          <div className="bg-white border border-emerald-200 rounded-3xl p-8 text-center shadow-sm">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto mb-4">
+              <HugeiconsIcon icon={ShieldCheckIcon} className="w-8 h-8" />
+            </div>
+            <span className="inline-block px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold uppercase tracking-wider mb-3">
+              Verified SANASA NFC Card
+            </span>
+            <h2 className="text-xl font-bold text-slate-900 mb-2">Ready for Driver Assignment</h2>
+            <p className="text-slate-500 text-xs leading-relaxed mb-6">
+              This reusable SANASA Optional NFC Card is genuine and active, but no temporary driver is currently assigned. Once the policyholder assigns a driver from the SANASA Portal, tapping this card will display the active driver &amp; vehicle insurance pass.
+            </p>
+            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-left text-xs space-y-2.5">
+              <div className="flex justify-between text-slate-500">
+                <span>Card ID:</span>
+                <span className="font-mono text-slate-900 font-bold">{unassignedCard.cardId || "N/A"}</span>
+              </div>
+              {unassignedCard.policyHolderName && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Policyholder:</span>
+                  <span className="text-slate-800 font-semibold">{unassignedCard.policyHolderName}</span>
+                </div>
+              )}
+              {unassignedCard.branch && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Issuing Branch:</span>
+                  <span className="text-slate-800 font-semibold">{unassignedCard.branch} Branch</span>
+                </div>
+              )}
+              <div className="flex justify-between text-slate-500">
+                <span>Card Status:</span>
+                <span className="text-emerald-700 font-bold">{unassignedCard.status || "Available"}</span>
+              </div>
+              <div className="flex justify-between text-slate-500">
+                <span>Security Reference:</span>
+                <span className="font-mono text-slate-800 font-semibold">
+                  {unassignedCard.verificationToken || (token ? token.substring(0, 12).toUpperCase() : "N/A")}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <PolicyHolderFooter />
       </div>
     );
   }
