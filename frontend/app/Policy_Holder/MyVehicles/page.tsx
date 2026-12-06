@@ -2529,98 +2529,197 @@ export default function MyVehicles() {
       );
     })()}
 
-      {/* RENEWAL CHECKOUT WIZARD MODAL (Steps 1, 2, 3) */}
+      {/* RENEWAL CHECKOUT WIZARD MODAL (Steps 1, 2, 3 — Unified SANASA Portal Design) */}
       {renewalWizardOpen && selectedVehicleForModal && renewalInfo?.renewalQuote && (
-        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-60 p-4 transition-all">
-          <div className="bg-white rounded-3xl w-full max-w-3xl sm:max-w-4xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
-            
-            {/* Wizard Header */}
-            <div className="px-6 py-4.5 bg-gradient-to-r from-[#102A43] to-[#204060] text-white flex items-center justify-between flex-shrink-0">
-              <div>
-                <h3 className="text-lg font-bold">Policy Coverage Renewal</h3>
-                <p className="text-xs text-blue-200">
-                  {selectedVehicleForModal.company} {selectedVehicleForModal.model} ({formatNumberPlate(selectedVehicleForModal.numberPlate)})
-                </p>
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-60 p-4 transition-all">
+          <div className="bg-white rounded-2xl w-full max-w-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+
+            {/* Wizard Header (Unified light slate header matching portal modals) */}
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-xl bg-[#102A43] text-white flex items-center justify-center shadow-md shrink-0">
+                  <HugeiconsIcon icon={Shield01Icon} className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-extrabold text-[#102A43] tracking-tight">
+                      Policy Coverage Renewal
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      1-Year Extension
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5 truncate">
+                    <span className="font-semibold text-slate-700">
+                      {selectedVehicleForModal.company} {selectedVehicleForModal.model}
+                    </span>
+                    {" • "}
+                    <span className="font-mono font-bold text-slate-700">
+                      {formatNumberPlate(selectedVehicleForModal.numberPlate)}
+                    </span>
+                    {selectedVehicleForModal.policyNumber && (
+                      <>
+                        {" • Policy: "}
+                        <span className="font-mono font-semibold text-slate-600">
+                          {selectedVehicleForModal.policyNumber}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setRenewalWizardOpen(false)}
-                className="text-white/70 hover:text-white text-2xl font-light w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10"
+                className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
+                aria-label="Close renewal wizard"
               >
-                &times;
+                <HugeiconsIcon icon={Cancel01Icon} className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Wizard Steps Progress Bar */}
-            <div className="bg-slate-50 px-6 py-3 border-b border-slate-200/80 flex items-center justify-between text-xs font-semibold">
-              <div className={`flex items-center gap-1.5 ${renewalStep >= 1 ? "text-blue-600 font-bold" : "text-slate-400"}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${renewalStep >= 1 ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-600"}`}>1</span>
-                <span>Quote Details</span>
-              </div>
-              <div className="h-0.5 flex-1 mx-3 bg-slate-200">
-                <div className={`h-full bg-blue-600 transition-all ${renewalStep === 1 ? "w-0" : renewalStep === 2 ? "w-1/2" : "w-full"}`} />
-              </div>
-              <div className={`flex items-center gap-1.5 ${renewalStep >= 2 ? "text-blue-600 font-bold" : "text-slate-400"}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${renewalStep >= 2 ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-600"}`}>2</span>
-                <span>Payment Mode</span>
-              </div>
-              <div className="h-0.5 flex-1 mx-3 bg-slate-200">
-                <div className={`h-full bg-blue-600 transition-all ${renewalStep === 3 ? "w-full" : "w-0"}`} />
-              </div>
-              <div className={`flex items-center gap-1.5 ${renewalStep >= 3 ? "text-blue-600 font-bold" : "text-slate-400"}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${renewalStep === 3 ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-600"}`}>3</span>
-                <span>Checkout</span>
+            {/* Unified 3-Step Visual Progress Stepper */}
+            <div className="bg-gradient-to-b from-slate-50/80 via-white to-slate-50/60 px-6 py-4 border-b border-slate-200/80 flex-shrink-0">
+              <div className="relative flex items-center justify-between max-w-xl mx-auto">
+                {/* Base Track */}
+                <div className="absolute top-4 left-12 right-12 h-1 bg-slate-200 rounded-full z-0" />
+                {/* Active Gradient Track */}
+                <div
+                  className="absolute top-4 left-12 h-1 bg-gradient-to-r from-emerald-500 to-[#102A43] rounded-full z-0 transition-all duration-500"
+                  style={{
+                    width: renewalStep === 1 ? "0%" : renewalStep === 2 ? "42%" : "82%"
+                  }}
+                />
+
+                {[
+                  { num: 1, title: "Quote Details", sub: "Premium Sheet" },
+                  { num: 2, title: "Payment Mode", sub: "Select Plan" },
+                  { num: 3, title: "Checkout", sub: "Stripe Payment" }
+                ].map((st) => {
+                  const isDone = renewalStep > st.num;
+                  const isActive = renewalStep === st.num;
+                  return (
+                    <div key={st.num} className="flex flex-col items-center relative z-10 px-2">
+                      <div
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-extrabold transition-all ${
+                          isDone
+                            ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm"
+                            : isActive
+                            ? "bg-gradient-to-br from-[#102A43] to-blue-700 text-white shadow-md ring-4 ring-blue-100"
+                            : "bg-white border-2 border-slate-200 text-slate-400"
+                        }`}
+                      >
+                        {isDone ? (
+                          <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-4 h-4 text-white" />
+                        ) : (
+                          st.num
+                        )}
+                      </div>
+                      <span
+                        className={`text-xs mt-1.5 font-bold ${
+                          isActive ? "text-[#102A43]" : isDone ? "text-emerald-700" : "text-slate-400"
+                        }`}
+                      >
+                        {st.title}
+                      </span>
+                      <span className="text-[10px] text-slate-400 hidden sm:block">{st.sub}</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
             {/* Step Body */}
-            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+            <div className="p-6 overflow-y-auto flex-1 space-y-5 bg-slate-50/40">
 
               {/* STEP 1: Office Staff Calculated Renewal Breakdown */}
               {renewalStep === 1 && (
                 <div className="space-y-4">
-                  <div className="bg-blue-50/70 border border-blue-200/60 rounded-2xl p-4">
-                    <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wider block mb-1">
-                      Staff Assessment Completed
-                    </span>
-                    <h4 className="text-sm font-bold text-slate-900">
-                      Calculated by {renewalInfo.renewalQuote.calculatedBy?.staffName || "Branch Staff"} ({renewalInfo.renewalQuote.branch} Branch)
-                    </h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      New Policy Period: <strong>1 Year Extension</strong>
-                    </p>
+                  {/* Top 2-Column Highlight Cards */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 border border-sky-200/80 flex items-center justify-center shrink-0">
+                        <HugeiconsIcon icon={Building04Icon} className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-black text-sky-700 uppercase tracking-wider block">
+                          Staff Assessment Completed
+                        </span>
+                        <h4 className="text-xs font-extrabold text-[#102A43] mt-1 leading-snug">
+                          {renewalInfo.renewalQuote.calculatedBy?.staffName || "Branch Office Staff"}
+                        </h4>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {renewalInfo.renewalQuote.branch} Branch • 1 Year Extension
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="bg-gradient-to-br from-[#0d2a3a] to-[#16425b] rounded-2xl p-4 text-white shadow-sm flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider block">
+                          Total Renewal License Fee
+                        </span>
+                        <div className="text-2xl font-black font-mono tracking-tight mt-0.5">
+                          LKR {renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()}
+                        </div>
+                        {renewalInfo.renewalQuote.calculation?.noClaimBonusDiscount > 0 && (
+                          <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-bold text-emerald-200">
+                            Includes {renewalInfo.renewalQuote.calculation?.noClaimBonusDiscount}% NCB Savings
+                          </span>
+                        )}
+                      </div>
+                      <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                        <HugeiconsIcon icon={File01Icon} className="w-5 h-5 text-emerald-300" />
+                      </div>
+                    </div>
                   </div>
 
                   {/* Itemized Calculation Sheet */}
-                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-2.5 text-xs">
-                    <div className="flex justify-between text-slate-600">
-                      <span>Vehicle Valuation:</span>
-                      <span className="font-semibold text-slate-800">
-                        LKR {renewalInfo.renewalQuote.calculation?.marketValuation?.toLocaleString()}
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                    <div className="px-5 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                      <span className="text-[11px] font-black text-[#102A43] uppercase tracking-wider">
+                        Premium Calculation Breakdown
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        Official Branch Quote
                       </span>
                     </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Basic Premium ({renewalInfo.renewalQuote.calculation?.basicPremiumRate}%):</span>
-                      <span className="font-semibold text-slate-800">
-                        LKR {renewalInfo.renewalQuote.calculation?.basicPremium?.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-emerald-600">
-                      <span>No-Claim Bonus Discount ({renewalInfo.renewalQuote.calculation?.noClaimBonusDiscount}%):</span>
-                      <span className="font-semibold">
-                        - LKR {renewalInfo.renewalQuote.calculation?.discountAmount?.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Administrative Fee & Taxes:</span>
-                      <span className="font-semibold text-slate-800">
-                        + LKR {(renewalInfo.renewalQuote.calculation?.adminFee + (renewalInfo.renewalQuote.calculation?.govtTaxes || 0)).toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="border-t border-slate-200 pt-3 flex justify-between items-center text-sm font-black text-[#102A43]">
-                      <span>Total Renewal License Fee:</span>
-                      <span className="text-lg text-emerald-600">
-                        LKR {renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()}
-                      </span>
+                    <div className="divide-y divide-slate-100 text-xs">
+                      <div className="px-5 py-3 flex items-center justify-between">
+                        <span className="text-slate-600 font-medium">Vehicle Market Valuation</span>
+                        <span className="font-mono font-bold text-slate-800">
+                          LKR {renewalInfo.renewalQuote.calculation?.marketValuation?.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="px-5 py-3 flex items-center justify-between">
+                        <span className="text-slate-600 font-medium">
+                          Basic Annual Premium ({renewalInfo.renewalQuote.calculation?.basicPremiumRate}%)
+                        </span>
+                        <span className="font-mono font-bold text-slate-800">
+                          LKR {renewalInfo.renewalQuote.calculation?.basicPremium?.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="px-5 py-3 flex items-center justify-between bg-emerald-50/40">
+                        <span className="text-emerald-700 font-semibold flex items-center gap-1.5">
+                          <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>No-Claim Bonus Discount ({renewalInfo.renewalQuote.calculation?.noClaimBonusDiscount}%)</span>
+                        </span>
+                        <span className="font-mono font-bold text-emerald-700">
+                          - LKR {renewalInfo.renewalQuote.calculation?.discountAmount?.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="px-5 py-3 flex items-center justify-between">
+                        <span className="text-slate-600 font-medium">Administrative Fee &amp; Govt. Taxes</span>
+                        <span className="font-mono font-bold text-slate-800">
+                          + LKR {(renewalInfo.renewalQuote.calculation?.adminFee + (renewalInfo.renewalQuote.calculation?.govtTaxes || 0)).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="px-5 py-3.5 bg-slate-50/80 flex items-center justify-between">
+                        <span className="text-sm font-black text-[#102A43]">Net Payable Renewal Fee</span>
+                        <span className="text-base font-black font-mono text-emerald-700">
+                          LKR {renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2628,33 +2727,45 @@ export default function MyVehicles() {
 
               {/* STEP 2: Select Payment Type (One-Time vs Installment) */}
               {renewalStep === 2 && (
-                <div className="space-y-4">
-                  <h4 className="text-sm font-bold text-slate-900">Choose Your Payment Preference:</h4>
+                <div className="space-y-3.5">
+                  <div>
+                    <h4 className="text-sm font-extrabold text-[#102A43]">Choose Your Payment Plan</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Select full annual settlement or split into convenient scheduled installments.
+                    </p>
+                  </div>
 
                   {/* Option A: One-Time Full Payment */}
                   <label
                     onClick={() => setSelectedPlanType("One-Time")}
                     className={`block p-4 rounded-2xl border-2 transition-all cursor-pointer ${
                       selectedPlanType === "One-Time"
-                        ? "border-blue-600 bg-blue-50/50 shadow-xs"
+                        ? "border-[#102A43] bg-white shadow-sm ring-4 ring-slate-200/60"
                         : "border-slate-200 bg-white hover:border-slate-300"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <input
                           type="radio"
                           name="planType"
                           checked={selectedPlanType === "One-Time"}
                           onChange={() => setSelectedPlanType("One-Time")}
-                          className="w-4 h-4 text-blue-600"
+                          className="w-4 h-4 accent-[#102A43]"
                         />
                         <div>
-                          <span className="font-bold text-sm text-slate-900 block">One-Time Full Payment</span>
-                          <span className="text-xs text-slate-500">Pay the entire annual premium today</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-sm text-[#102A43]">One-Time Full Payment</span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                              Recommended
+                            </span>
+                          </div>
+                          <span className="text-xs text-slate-500 block mt-0.5">
+                            Settle the complete 1-year renewal premium today
+                          </span>
                         </div>
                       </div>
-                      <strong className="text-sm font-extrabold text-blue-700">
+                      <strong className="text-sm font-black font-mono text-[#102A43] shrink-0">
                         LKR {renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()}
                       </strong>
                     </div>
@@ -2665,29 +2776,29 @@ export default function MyVehicles() {
                     onClick={() => setSelectedPlanType("2-Installments")}
                     className={`block p-4 rounded-2xl border-2 transition-all cursor-pointer ${
                       selectedPlanType === "2-Installments"
-                        ? "border-blue-600 bg-blue-50/50 shadow-xs"
+                        ? "border-[#102A43] bg-white shadow-sm ring-4 ring-slate-200/60"
                         : "border-slate-200 bg-white hover:border-slate-300"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <input
                           type="radio"
                           name="planType"
                           checked={selectedPlanType === "2-Installments"}
                           onChange={() => setSelectedPlanType("2-Installments")}
-                          className="w-4 h-4 text-blue-600"
+                          className="w-4 h-4 accent-[#102A43]"
                         />
                         <div>
-                          <span className="font-bold text-sm text-slate-900 block">2 Semi-Annual Installments</span>
+                          <span className="font-bold text-sm text-[#102A43] block">2 Semi-Annual Installments</span>
                           <span className="text-xs text-slate-500">50% upfront today + 50% in 6 months</span>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <strong className="text-sm font-extrabold text-blue-700 block">
+                      <div className="text-right shrink-0">
+                        <strong className="text-sm font-black font-mono text-[#102A43] block">
                           LKR {Math.round(renewalInfo.renewalQuote.calculation?.totalRenewalAmount / 2).toLocaleString()}
                         </strong>
-                        <span className="text-[10px] text-slate-400">per installment (x2)</span>
+                        <span className="text-[10px] text-slate-400">per installment (×2)</span>
                       </div>
                     </div>
                   </label>
@@ -2697,29 +2808,29 @@ export default function MyVehicles() {
                     onClick={() => setSelectedPlanType("4-Installments")}
                     className={`block p-4 rounded-2xl border-2 transition-all cursor-pointer ${
                       selectedPlanType === "4-Installments"
-                        ? "border-blue-600 bg-blue-50/50 shadow-xs"
+                        ? "border-[#102A43] bg-white shadow-sm ring-4 ring-slate-200/60"
                         : "border-slate-200 bg-white hover:border-slate-300"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <input
                           type="radio"
                           name="planType"
                           checked={selectedPlanType === "4-Installments"}
                           onChange={() => setSelectedPlanType("4-Installments")}
-                          className="w-4 h-4 text-blue-600"
+                          className="w-4 h-4 accent-[#102A43]"
                         />
                         <div>
-                          <span className="font-bold text-sm text-slate-900 block">4 Quarterly Installments</span>
+                          <span className="font-bold text-sm text-[#102A43] block">4 Quarterly Installments</span>
                           <span className="text-xs text-slate-500">25% upfront today + 3 quarterly payments</span>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <strong className="text-sm font-extrabold text-blue-700 block">
+                      <div className="text-right shrink-0">
+                        <strong className="text-sm font-black font-mono text-[#102A43] block">
                           LKR {Math.round(renewalInfo.renewalQuote.calculation?.totalRenewalAmount / 4).toLocaleString()}
                         </strong>
-                        <span className="text-[10px] text-slate-400">per quarter (x4)</span>
+                        <span className="text-[10px] text-slate-400">per quarter (×4)</span>
                       </div>
                     </div>
                   </label>
@@ -2729,52 +2840,61 @@ export default function MyVehicles() {
               {/* STEP 3: Checkout Page & Stripe Gateway Action */}
               {renewalStep === 3 && (
                 <div className="space-y-4">
-                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
-                      Checkout Summary
-                    </span>
-
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-600">Selected Plan:</span>
-                      <span className="font-bold text-slate-900">{selectedPlanType}</span>
-                    </div>
-
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-600">Total Renewal Fee:</span>
-                      <span className="font-semibold text-slate-800">
-                        LKR {renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()}
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                    <div className="px-5 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                      <span className="text-[11px] font-black text-[#102A43] uppercase tracking-wider">
+                        Order &amp; Checkout Summary
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#102A43]/10 text-[#102A43] text-[10px] font-bold">
+                        {selectedPlanType}
                       </span>
                     </div>
 
-                    <div className="border-t border-slate-200 pt-3 flex justify-between items-center">
-                      <div>
-                        <span className="font-extrabold text-sm text-slate-900 block">Amount Due Today:</span>
-                        <span className="text-[11px] text-slate-500">
-                          {selectedPlanType === "One-Time" ? "Full annual premium" : "First installment (Initial activation)"}
+                    <div className="p-5 space-y-3 text-xs">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 font-medium">Insured Vehicle</span>
+                        <span className="font-bold text-slate-800">
+                          {selectedVehicleForModal.company} {selectedVehicleForModal.model} ({formatNumberPlate(selectedVehicleForModal.numberPlate)})
                         </span>
                       </div>
-                      <strong className="text-xl font-black text-blue-700">
-                        LKR{" "}
-                        {selectedPlanType === "One-Time"
-                          ? renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()
-                          : selectedPlanType === "2-Installments"
-                          ? Math.round(renewalInfo.renewalQuote.calculation?.totalRenewalAmount / 2).toLocaleString()
-                          : Math.round(renewalInfo.renewalQuote.calculation?.totalRenewalAmount / 4).toLocaleString()}
-                      </strong>
+
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 font-medium">Total Annual Renewal Fee</span>
+                        <span className="font-mono font-semibold text-slate-800">
+                          LKR {renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()}
+                        </span>
+                      </div>
+
+                      <div className="border-t border-slate-100 pt-3.5 flex justify-between items-center">
+                        <div>
+                          <span className="font-extrabold text-sm text-[#102A43] block">Amount Due Today</span>
+                          <span className="text-[11px] text-slate-500">
+                            {selectedPlanType === "One-Time" ? "Full annual coverage activation" : "First installment (Instant coverage activation)"}
+                          </span>
+                        </div>
+                        <strong className="text-xl font-black font-mono text-emerald-700">
+                          LKR{" "}
+                          {selectedPlanType === "One-Time"
+                            ? renewalInfo.renewalQuote.calculation?.totalRenewalAmount?.toLocaleString()
+                            : selectedPlanType === "2-Installments"
+                            ? Math.round(renewalInfo.renewalQuote.calculation?.totalRenewalAmount / 2).toLocaleString()
+                            : Math.round(renewalInfo.renewalQuote.calculation?.totalRenewalAmount / 4).toLocaleString()}
+                        </strong>
+                      </div>
                     </div>
                   </div>
 
                   {/* Payment Gateway Branding Card */}
-                  <div className="bg-gradient-to-r from-blue-900 to-indigo-900 rounded-2xl p-4 text-white flex items-center justify-between">
+                  <div className="bg-gradient-to-r from-[#0d2a3a] via-[#102A43] to-[#1a3f63] rounded-2xl p-4 text-white flex items-center justify-between shadow-sm">
                     <div>
-                      <span className="text-[10px] font-semibold text-blue-300 uppercase tracking-widest block">
+                      <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-widest block">
                         Secure Payment Gateway
                       </span>
-                      <h5 className="font-bold text-sm mt-0.5">Stripe 256-Bit SSL Encrypted</h5>
-                      <span className="text-[11px] text-blue-200">Visa, Mastercard, Amex, Apple Pay</span>
+                      <h5 className="font-bold text-sm mt-0.5">Stripe 256-Bit SSL Encrypted Checkout</h5>
+                      <span className="text-[11px] text-slate-300">Visa, Mastercard, Amex, Apple Pay</span>
                     </div>
-                    <div className="w-12 h-12 bg-white/10 rounded-xl flex items-center justify-center text-white">
-                      <HugeiconsIcon icon={CreditCardIcon} className="w-6 h-6" />
+                    <div className="w-11 h-11 bg-white/10 border border-white/15 rounded-xl flex items-center justify-center text-emerald-300 shrink-0">
+                      <HugeiconsIcon icon={CreditCardIcon} className="w-5 h-5" />
                     </div>
                   </div>
                 </div>
@@ -2783,18 +2903,20 @@ export default function MyVehicles() {
             </div>
 
             {/* Wizard Navigation Footer */}
-            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between flex-shrink-0">
+            <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between flex-shrink-0">
               {renewalStep > 1 ? (
                 <button
+                  type="button"
                   onClick={() => setRenewalStep((prev) => (prev - 1) as 1 | 2 | 3)}
-                  className="px-5 py-2.5 rounded-full border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
                 >
-                  Back
+                  ← Back
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={() => setRenewalWizardOpen(false)}
-                  className="px-5 py-2.5 rounded-full border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -2802,26 +2924,29 @@ export default function MyVehicles() {
 
               {renewalStep < 3 ? (
                 <button
+                  type="button"
                   onClick={() => setRenewalStep((prev) => (prev + 1) as 1 | 2 | 3)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-6 py-2.5 rounded-full shadow-xs cursor-pointer flex items-center gap-1.5"
+                  className="bg-[#102A43] hover:bg-[#1a3f63] text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center gap-1.5"
                 >
-                  Next Step
+                  <span>Continue</span>
+                  <HugeiconsIcon icon={ArrowRight01Icon} className="w-3.5 h-3.5" />
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={() => handleInitiateStripePayment(renewalInfo.renewalQuote._id, 1)}
                   disabled={isRedirectingToStripe}
-                  className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white font-bold text-xs px-6 py-2.5 rounded-full shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center gap-2"
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white font-bold text-xs px-6 py-2.5 rounded-xl shadow-sm hover:shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
                 >
                   {isRedirectingToStripe ? (
                     <>
                       <HugeiconsIcon icon={Loading03Icon} className="w-4 h-4 animate-spin" />
-                      Redirecting to Stripe...
+                      <span>Redirecting to Stripe...</span>
                     </>
                   ) : (
                     <>
                       <HugeiconsIcon icon={CreditCardIcon} className="w-4 h-4" />
-                      Pay with Stripe Gateway
+                      <span>Pay with Stripe Gateway</span>
                     </>
                   )}
                 </button>
