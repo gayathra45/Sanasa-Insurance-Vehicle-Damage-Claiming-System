@@ -2543,41 +2543,71 @@ async function requireDriverSession(req, res, next) {
 
     const now = new Date();
 
-    // 1. Handle Temporary Optional NFC Card Drivers
+    // 1. Handle Optional NFC Card Drivers (Assigned Temporary Driver OR Direct Card Holder)
     if (payload.driverType === "TemporaryOptionalCard") {
       const card = await NfcCard.findOne({ cardId: payload.cardId });
       if (!card) {
         return res.status(404).json({ error: "NFC Card record not found." });
       }
 
-      if (!card.currentAssignment?.assignmentId || card.currentAssignment.assignmentId !== payload.assignmentId) {
+      if (card.status === "Revoked" || card.status === "Disabled") {
         return res.status(403).json({
-          error: "This temporary driver assignment has ended or been replaced by a new assignment."
+          error: "This Optional NFC Card has been revoked or disabled."
         });
       }
 
-      if (card.currentAssignment.isBlocked || card.status === "Temporarily Blocked") {
+      if (card.currentAssignment?.isBlocked || card.status === "Temporarily Blocked") {
         return res.status(403).json({
-          error: "This driver assignment has been temporarily blocked by the policyholder."
+          error: "This NFC card access has been temporarily blocked by the policyholder."
         });
       }
 
-      if (card.status === "Terminated" || card.currentAssignment.status === "Terminated") {
+      if (card.status === "Terminated" || card.currentAssignment?.status === "Terminated") {
         return res.status(403).json({
           error: "This temporary driver assignment has been terminated. Access is revoked."
         });
       }
 
-      if (card.currentAssignment.endDate && now > new Date(card.currentAssignment.endDate)) {
-        return res.status(403).json({
-          error: "This temporary driver assignment duration has expired."
-        });
+      const hasAssignedDriver = Boolean(card.currentAssignment?.assignmentId);
+      if (payload.assignmentId) {
+        if (!hasAssignedDriver || card.currentAssignment.assignmentId !== payload.assignmentId) {
+          return res.status(403).json({
+            error: "This temporary driver assignment has ended or been replaced by a new assignment."
+          });
+        }
+        if (card.currentAssignment.endDate && now > new Date(card.currentAssignment.endDate)) {
+          return res.status(403).json({
+            error: "This temporary driver assignment duration has expired."
+          });
+        }
+        if (card.currentAssignment.startDate && now < new Date(card.currentAssignment.startDate)) {
+          return res.status(403).json({
+            error: `Driver access is scheduled and will activate on ${new Date(card.currentAssignment.startDate).toLocaleString("en-LK")}.`
+          });
+        }
       }
 
-      if (card.currentAssignment.startDate && now < new Date(card.currentAssignment.startDate)) {
-        return res.status(403).json({
-          error: `Driver access is scheduled and will activate on ${new Date(card.currentAssignment.startDate).toLocaleString("en-LK")}.`
-        });
+      let selectedVehicles = [];
+      if (hasAssignedDriver && card.currentAssignment.vehiclePlate) {
+        selectedVehicles = [
+          {
+            numberPlate: card.currentAssignment.vehiclePlate,
+            vehicleType: card.currentAssignment.vehicleType,
+            model: card.currentAssignment.vehicleModel
+          }
+        ];
+      } else {
+        const ownerUser = await User.findOne({ nic: card.policyHolderNic }).lean();
+        selectedVehicles = (ownerUser?.vehicles || [])
+          .filter((v) => v && v.numberPlate)
+          .map((v) => ({
+            numberPlate: v.numberPlate,
+            vehicleType: v.vehicleType || "Car",
+            model: v.model || "",
+            company: v.company || "",
+            year: v.year || "",
+            policyNumber: v.policyNumber || ""
+          }));
       }
 
       req.driverSession = payload;
@@ -2585,31 +2615,31 @@ async function requireDriverSession(req, res, next) {
         _id: card._id,
         isTemporaryCard: true,
         cardId: card.cardId,
-        assignmentId: card.currentAssignment.assignmentId,
+        assignmentId: hasAssignedDriver ? card.currentAssignment.assignmentId : "",
         requestReference: card.cardId,
         policyHolderNic: card.policyHolderNic,
         policyHolderName: card.policyHolderName,
         policyHolderPhone: card.policyHolderPhone,
         branch: card.branch,
         driverDetails: {
-          fullName: card.currentAssignment.driverName,
-          phoneNumber: card.currentAssignment.driverPhone,
-          nicNumber: card.currentAssignment.driverNic,
-          residentialAddress: card.currentAssignment.driverAddress
+          fullName: (hasAssignedDriver && card.currentAssignment.driverName) || card.policyHolderName || "Optional NFC Card Holder",
+          phoneNumber: (hasAssignedDriver && card.currentAssignment.driverPhone) || card.policyHolderPhone || "",
+          nicNumber: (hasAssignedDriver && card.currentAssignment.driverNic) || card.policyHolderNic || "",
+          residentialAddress: (hasAssignedDriver && card.currentAssignment.driverAddress) || ""
         },
-        selectedVehicles: [
-          {
-            numberPlate: card.currentAssignment.vehiclePlate,
-            vehicleType: card.currentAssignment.vehicleType,
-            model: card.currentAssignment.vehicleModel
-          }
-        ],
-        accessDuration: {
-          startDate: card.currentAssignment.startDate,
-          endDate: card.currentAssignment.endDate,
-          durationType: card.currentAssignment.durationType
-        },
-        status: card.status,
+        selectedVehicles,
+        accessDuration: hasAssignedDriver
+          ? {
+              startDate: card.currentAssignment.startDate,
+              endDate: card.currentAssignment.endDate,
+              durationType: card.currentAssignment.durationType
+            }
+          : {
+              startDate: card.createdAt,
+              endDate: null,
+              durationType: "Reusable NFC Card"
+            },
+        status: card.status === "Available" || card.status === "Pending Preparation" ? "Approved" : card.status,
         updatedAt: card.updatedAt
       };
       return next();
@@ -2753,23 +2783,13 @@ router.post("/driver-session", async (req, res) => {
       });
     }
 
-    // 2. Check Optional NFC Card
+    // 2. Check Optional NFC Card (opens full Driver Portal just like Permanent Drivers!)
     const card = await NfcCard.findOne({ "currentAssignment.tokenHash": tokenHash });
     if (card) {
-      const asg = card.currentAssignment;
-      if (!asg || !asg.assignmentId || card.status === "Available" || card.status === "Pending Preparation") {
-        return res.status(200).json({
-          success: true,
-          unassignedCard: true,
-          card: {
-            cardId: card.cardId,
-            status: card.status,
-            branch: card.branch,
-            policyHolderName: card.policyHolderName,
-            verificationToken: token.substring(0, 12).toUpperCase()
-          },
-          message: "This SANASA Optional NFC Card is verified and active. No temporary driver is currently assigned."
-        });
+      const asg = card.currentAssignment || {};
+
+      if (card.status === "Revoked" || card.status === "Disabled") {
+        return res.status(403).json({ error: "This Optional NFC Card has been revoked or disabled." });
       }
 
       if (card.status === "Terminated" || asg.status === "Terminated") {
@@ -2780,9 +2800,38 @@ router.post("/driver-session", async (req, res) => {
         return res.status(403).json({ error: "Driver access is temporarily blocked by policyholder." });
       }
 
-      if (asg.endDate && now > new Date(asg.endDate)) {
+      const hasAssignedDriver = Boolean(asg.assignmentId && asg.driverName);
+
+      if (hasAssignedDriver && asg.endDate && now > new Date(asg.endDate)) {
         return res.status(403).json({ error: "Driver assignment duration has expired." });
       }
+
+      if (hasAssignedDriver && asg.startDate && now < new Date(asg.startDate)) {
+        return res.status(403).json({
+          error: `Driver access is scheduled and will activate on ${new Date(asg.startDate).toLocaleString("en-LK")}.`
+        });
+      }
+
+      // Resolve authorized vehicles: assigned vehicle if assigned, otherwise all policyholder insured vehicles
+      let authorizedPlates = [];
+      if (hasAssignedDriver && asg.vehiclePlate) {
+        authorizedPlates = [asg.vehiclePlate];
+      } else {
+        const ownerUser = await User.findOne({ nic: card.policyHolderNic }).lean();
+        authorizedPlates = (ownerUser?.vehicles || [])
+          .map((v) => v?.numberPlate)
+          .filter(Boolean);
+      }
+
+      const resolvedDriverName = hasAssignedDriver
+        ? asg.driverName
+        : card.policyHolderName || "Optional NFC Card Holder";
+      const resolvedDriverPhone = hasAssignedDriver
+        ? asg.driverPhone
+        : card.policyHolderPhone || "";
+      const resolvedDriverNic = hasAssignedDriver
+        ? asg.driverNic || ""
+        : card.policyHolderNic || "";
 
       const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "";
       const userAgent = req.headers["user-agent"] || "";
@@ -2791,22 +2840,27 @@ router.post("/driver-session", async (req, res) => {
         accessedAt: now,
         ipAddress: String(clientIp).split(",")[0].trim(),
         userAgent,
-        assignmentId: asg.assignmentId
+        assignmentId: hasAssignedDriver ? asg.assignmentId : "CARD-DIRECT"
       });
       card.lastActivity = now;
       await card.save();
+
+      const sessionExp =
+        hasAssignedDriver && asg.endDate
+          ? Math.min(Date.now() + 24 * 60 * 60 * 1000, new Date(asg.endDate).getTime())
+          : Date.now() + 24 * 60 * 60 * 1000;
 
       const sessionToken = signDriverSession({
         role: "ThirdPartyDriver",
         driverType: "TemporaryOptionalCard",
         cardId: card.cardId,
-        assignmentId: asg.assignmentId,
-        driverNic: asg.driverNic || "",
-        driverName: asg.driverName,
-        driverPhone: asg.driverPhone,
+        assignmentId: hasAssignedDriver ? asg.assignmentId : "",
+        driverNic: resolvedDriverNic,
+        driverName: resolvedDriverName,
+        driverPhone: resolvedDriverPhone,
         policyHolderNic: card.policyHolderNic,
-        authorizedPlates: [asg.vehiclePlate],
-        exp: Math.min(Date.now() + 24 * 60 * 60 * 1000, new Date(asg.endDate).getTime())
+        authorizedPlates,
+        exp: sessionExp
       });
 
       return res.json({
@@ -2814,14 +2868,14 @@ router.post("/driver-session", async (req, res) => {
         sessionToken,
         driverType: "TemporaryOptionalCard",
         driver: {
-          fullName: asg.driverName,
-          maskedNic: maskNic(asg.driverNic || card.cardId),
-          phoneNumber: asg.driverPhone,
+          fullName: resolvedDriverName,
+          maskedNic: maskNic(resolvedDriverNic || card.cardId),
+          phoneNumber: resolvedDriverPhone,
           reference: card.cardId,
           branch: card.branch,
           policyHolderName: card.policyHolderName,
-          authorizedVehiclesCount: 1,
-          approvalDate: asg.assignedAt
+          authorizedVehiclesCount: authorizedPlates.length,
+          approvalDate: hasAssignedDriver ? asg.assignedAt : card.createdAt
         }
       });
     }
