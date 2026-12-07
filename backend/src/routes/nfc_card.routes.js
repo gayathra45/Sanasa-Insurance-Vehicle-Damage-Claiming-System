@@ -88,9 +88,9 @@ async function autoExpireCardIfNeeded(card) {
       isBlocked: false,
       blockedAt: null,
       blockedReason: "",
-      tokenHash: "",
-      rawToken: "",
-      accessUrl: "",
+      tokenHash: card.currentAssignment?.tokenHash || "",
+      rawToken: card.currentAssignment?.rawToken || "",
+      accessUrl: card.currentAssignment?.accessUrl || "",
       assignedAt: null,
       assignedBy: ""
     };
@@ -1265,10 +1265,11 @@ router.post("/assign-driver", async (req, res) => {
       }
     }
 
-    // 6. Generate Cryptographically Secure Assignment Credentials
+    // 6. Preserve the physical NFC card's encoded token so tapping the physical card
+    // immediately opens the newly assigned temporary driver's portal without re-encoding the card!
     const assignmentId = `ASG-${Date.now().toString().slice(-6)}${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
-    const rawToken = crypto.randomBytes(32).toString("hex");
-    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const rawToken = card.currentAssignment?.rawToken || crypto.randomBytes(32).toString("hex");
+    const tokenHash = card.currentAssignment?.tokenHash || crypto.createHash("sha256").update(rawToken).digest("hex");
 
     const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
     const accessUrl = `${frontendUrl}/driver-access/${rawToken}`;
@@ -1544,9 +1545,9 @@ router.post("/terminate-assignment/:cardId", async (req, res) => {
       isBlocked: false,
       blockedAt: null,
       blockedReason: "",
-      tokenHash: "",
-      rawToken: "",
-      accessUrl: "",
+      tokenHash: card.currentAssignment?.tokenHash || "",
+      rawToken: card.currentAssignment?.rawToken || "",
+      accessUrl: card.currentAssignment?.accessUrl || "",
       assignedAt: null,
       assignedBy: ""
     };
