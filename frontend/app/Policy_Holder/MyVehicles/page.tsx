@@ -2097,6 +2097,132 @@ export default function MyVehicles() {
                   </div>
                 </div>
 
+                {/* TOP PRIORITY ACTION BANNER: Renew License Coverage (Immediate First-View Attention) */}
+                {renewalInfo?.hasCalculatedQuote &&
+                  renewalInfo?.renewalQuote?.status === "Calculated" &&
+                  (renewalInfo?.isWithin30Days || (renewalInfo?.daysRemaining !== null && renewalInfo?.daysRemaining <= 30)) && (
+                  <div className="bg-gradient-to-r from-emerald-50 via-teal-50/90 to-emerald-50 border border-emerald-300/90 ring-2 ring-emerald-200/60 rounded-2xl p-4 sm:p-5 shadow-sm select-none">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                      <div className="flex items-start gap-3">
+                        <div className="w-11 h-11 rounded-xl bg-emerald-600/15 border border-emerald-200 flex items-center justify-center text-emerald-700 flex-shrink-0 mt-0.5">
+                          <HugeiconsIcon icon={RefreshIcon} className="w-5 h-5" strokeWidth={2} />
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100 border border-emerald-200/80 px-2.5 py-0.5 rounded-full">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              Renewal Ready
+                            </span>
+                            {renewalInfo?.daysRemaining !== null && renewalInfo?.daysRemaining !== undefined && (
+                              <span className="text-[11px] font-semibold text-emerald-700">
+                                {renewalInfo.daysRemaining <= 0
+                                  ? "Policy Expired — Renew Now"
+                                  : `${renewalInfo.daysRemaining} day${renewalInfo.daysRemaining === 1 ? "" : "s"} remaining`}
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="font-bold text-slate-900 text-sm leading-tight">
+                            Annual Policy Coverage Renewal Available
+                          </h4>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            {renewalInfo?.expiryDate && (
+                              <>
+                                Expires:{" "}
+                                <strong className="text-slate-800">
+                                  {new Date(renewalInfo.expiryDate).toLocaleDateString("en-US", {
+                                    year: "numeric",
+                                    month: "short",
+                                    day: "numeric",
+                                  })}
+                                </strong>
+                              </>
+                            )}
+                            {renewalInfo?.renewalQuote?.finalPremium ? (
+                              <>
+                                {renewalInfo?.expiryDate ? " | " : ""}
+                                Quote:{" "}
+                                <strong className="text-emerald-700 font-extrabold">
+                                  LKR {Number(renewalInfo.renewalQuote.finalPremium).toLocaleString()}
+                                </strong>
+                              </>
+                            ) : null}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setRenewalStep(1);
+                          setRenewalWizardOpen(true);
+                        }}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm px-5 py-3 rounded-full text-center cursor-pointer border-none shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap self-stretch sm:self-center"
+                      >
+                        <HugeiconsIcon icon={RefreshIcon} className="w-4 h-4 text-white" strokeWidth={2.2} />
+                        <span>Renew License Coverage</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* TOP PRIORITY ACTION BANNER: Active Installment Plan (Immediate First-View Attention) */}
+                {activeInstallmentInfo?.hasActivePlan && activeInstallmentInfo?.nextInstallment && (
+                  <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300/90 ring-2 ring-amber-200/60 rounded-2xl p-4 sm:p-5 shadow-sm select-none">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-200/80 flex items-center justify-center text-amber-600 flex-shrink-0 mt-0.5">
+                          <HugeiconsIcon icon={Clock01Icon} className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100/90 px-2 py-0.5 rounded-full inline-block">
+                              Active Installment Plan
+                            </span>
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              ({activeInstallmentInfo.paidCount || 1} of {activeInstallmentInfo.totalCount || 4} Completed)
+                            </span>
+                          </div>
+                          <h4 className="font-bold text-slate-900 text-sm leading-tight">
+                            {activeInstallmentInfo.nextInstallment.label || `Installment #${activeInstallmentInfo.nextInstallment.installmentNumber}`}
+                          </h4>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Due: <strong className="text-slate-800">{new Date(activeInstallmentInfo.nextInstallment.dueDate).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}</strong> | Amount: <strong className="text-amber-700 font-extrabold">LKR {activeInstallmentInfo.nextInstallment.amount.toLocaleString()}</strong>
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleInitiateStripePayment(activeInstallmentInfo.renewal._id, activeInstallmentInfo.nextInstallment.installmentNumber)}
+                        disabled={isRedirectingToStripe}
+                        className="bg-amber-600 hover:bg-amber-700 disabled:bg-amber-300 text-white font-bold text-xs px-5 py-3 rounded-full shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap self-stretch sm:self-center"
+                      >
+                        <HugeiconsIcon icon={CreditCardIcon} className="w-4 h-4" />
+                        {isRedirectingToStripe ? "Connecting..." : `Pay Installment #${activeInstallmentInfo.nextInstallment.installmentNumber}`}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* TOP PRIORITY STATUS BANNER: Fully Paid Renewal Status Badge */}
+                {(renewalInfo?.renewalQuote?.status === "Fully_Paid" || activeInstallmentInfo?.isFullyPaid) && (
+                  <div className="bg-emerald-50 border border-emerald-200/90 ring-1 ring-emerald-200/50 rounded-2xl p-4 flex items-center justify-between shadow-xs">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-600 flex-shrink-0">
+                        <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full inline-block mb-0.5">
+                          Policy Renewed
+                        </span>
+                        <h4 className="font-bold text-slate-900 text-sm">Coverage Up to Date</h4>
+                        <p className="text-xs text-slate-500">
+                          Coverage active until {new Date(renewalInfo?.expiryDate || selectedVehicleForModal.policyExpiryDate || Date.now()).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-bold text-emerald-700 bg-white border border-emerald-200 px-3 py-1.5 rounded-full shadow-2xs">
+                      Active
+                    </span>
+                  </div>
+                )}
+
                 {/* Third-Party Driver Status / Multi-Driver Section Inside Modal */}
                 {(() => {
                   const modalDrivers = vehicleDriversMap[selectedVehicleForModal.numberPlate] || [];
@@ -2304,88 +2430,6 @@ export default function MyVehicles() {
                     <span>File a Claim</span>
                   </Link>
                 </div>
-
-              {/* STEP 1: Unhidden Renew License Coverage Button - ONLY shows when quote is calculated and awaiting initial payment */}
-              {renewalInfo?.hasCalculatedQuote &&
-                renewalInfo?.renewalQuote?.status === "Calculated" &&
-                (renewalInfo?.isWithin30Days || (renewalInfo?.daysRemaining !== null && renewalInfo?.daysRemaining <= 30)) && (
-                <div className="mt-4 pt-4 border-t border-slate-100">
-                  <button
-                    onClick={() => {
-                      setRenewalStep(1);
-                      setRenewalWizardOpen(true);
-                    }}
-                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-4 rounded-full text-center cursor-pointer border-none shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0"
-                  >
-                    <HugeiconsIcon icon={RefreshIcon} className="w-5 h-5 text-white" strokeWidth={2} />
-                    Renew License Coverage
-                  </button>
-                </div>
-              )}
-
-              {/* Installment Reminder Card (if on active installment plan) */}
-              {activeInstallmentInfo?.hasActivePlan && activeInstallmentInfo?.nextInstallment && (
-                <div className="mt-4 pt-4 border-t border-slate-100">
-                  <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/90 rounded-2xl p-4.5 shadow-xs select-none">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 flex-shrink-0 mt-0.5">
-                          <HugeiconsIcon icon={Clock01Icon} className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100/90 px-2 py-0.5 rounded-full inline-block">
-                              Active Installment Plan
-                            </span>
-                            <span className="text-[11px] font-semibold text-slate-500">
-                              ({activeInstallmentInfo.paidCount || 1} of {activeInstallmentInfo.totalCount || 4} Completed)
-                            </span>
-                          </div>
-                          <h4 className="font-bold text-slate-900 text-sm leading-tight">
-                            {activeInstallmentInfo.nextInstallment.label || `Installment #${activeInstallmentInfo.nextInstallment.installmentNumber}`}
-                          </h4>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            Due: <strong className="text-slate-800">{new Date(activeInstallmentInfo.nextInstallment.dueDate).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}</strong> | Amount: <strong className="text-amber-700 font-extrabold">LKR {activeInstallmentInfo.nextInstallment.amount.toLocaleString()}</strong>
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handleInitiateStripePayment(activeInstallmentInfo.renewal._id, activeInstallmentInfo.nextInstallment.installmentNumber)}
-                        disabled={isRedirectingToStripe}
-                        className="bg-amber-600 hover:bg-amber-700 disabled:bg-amber-300 text-white font-bold text-xs px-5 py-3 rounded-full shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap self-end sm:self-center"
-                      >
-                        <HugeiconsIcon icon={CreditCardIcon} className="w-4 h-4" />
-                        {isRedirectingToStripe ? "Connecting..." : `Pay Installment #${activeInstallmentInfo.nextInstallment.installmentNumber}`}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Fully Paid Renewal Status Badge */}
-              {(renewalInfo?.renewalQuote?.status === "Fully_Paid" || activeInstallmentInfo?.isFullyPaid) && (
-                <div className="mt-4 pt-4 border-t border-slate-100">
-                  <div className="bg-emerald-50 border border-emerald-200/80 rounded-2xl p-4 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 flex-shrink-0">
-                        <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full inline-block mb-0.5">
-                          Policy Renewed
-                        </span>
-                        <h4 className="font-bold text-slate-900 text-sm">Coverage Up to Date</h4>
-                        <p className="text-xs text-slate-500">
-                          Coverage active until {new Date(renewalInfo?.expiryDate || selectedVehicleForModal.policyExpiryDate || Date.now()).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-xs font-bold text-emerald-700 bg-white border border-emerald-200 px-3 py-1.5 rounded-full shadow-2xs">
-                      Active
-                    </span>
-                  </div>
-                </div>
-              )}
 
               {/* PAYMENT SCHEDULE & TRANSACTION HISTORY */}
               {activeInstallmentInfo?.renewal?.installments && activeInstallmentInfo.renewal.installments.length > 0 && (
