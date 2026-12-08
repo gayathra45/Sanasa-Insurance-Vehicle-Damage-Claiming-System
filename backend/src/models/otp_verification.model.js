@@ -1,5 +1,19 @@
 import mongoose from "mongoose";
 
+/**
+ * OTP Verification Schema (MongoDB Collection: "otpverifications")
+ * ---------------------------------------------------------------------------
+ * Stores SHA-256 hashed 6-digit OTPs sent ONLY to the Policy Holder's
+ * registered mobile number (SMS) and registered email address.
+ *
+ * SECURITY CONTROLS:
+ *   - Plaintext OTP is NEVER stored, logged, or returned in API responses.
+ *   - Expires strictly after 10 minutes (checked via `expiresAt`).
+ *   - Max 5 wrong attempts before automatic invalidation.
+ *   - Previous unused OTPs are marked `isInvalidated: true` when a new OTP is requested.
+ *   - Successful OTPs are marked `isUsed: true` to prevent replay/reuse while
+ *     keeping a 30-day audit trail (`createdAt` TTL = 2,592,000 seconds).
+ */
 const otpVerificationSchema = new mongoose.Schema(
   {
     policyHolderNic: {

@@ -557,7 +557,14 @@ export default function ThirdPartyPage() {
     }
   };
 
-  // Handle NFC Optional Driver Duration calculation (1-4 Weeks + Custom Date Range Popup)
+  /**
+   * Optional Driver Access Duration Handler
+   * -------------------------------------------------------------------------
+   * Supports 4 preset options (1 Week = 7d, 2 Weeks = 14d, 3 Weeks = 21d,
+   * 4 Weeks = 28d) plus "Custom", which opens a dedicated calendar date-range
+   * modal. Final expiry dates are recalculated authoritatively on the backend
+   * at the exact moment OTP activation succeeds.
+   */
   const handleNfcDurationPresetChange = (type: string) => {
     if (type === "Custom") {
       setCustomFromDate(assignStartDate ? assignStartDate.slice(0, 10) : new Date().toISOString().slice(0, 10));
@@ -937,6 +944,13 @@ export default function ThirdPartyPage() {
     setAssignModalOpen(true);
   };
 
+  /**
+   * Send Dual-Channel Policy Holder Activation OTP (SMS + Email)
+   * -------------------------------------------------------------------------
+   * Requests a 6-digit security code from the backend. The backend fetches the
+   * Policy Holder's registered phone & email from MongoDB (never the driver's)
+   * and returns per-channel delivery status (`smsDelivered`, `emailDelivered`).
+   */
   const handleSendAssignmentOtp = async () => {
     if (!selectedCardForAssign) return;
     if (!assignDriverName || !assignDriverPhone || !assignPlate) {
@@ -1026,7 +1040,13 @@ export default function ThirdPartyPage() {
     }
   };
 
-  // Permanent Driver NFC OTP Activation (Policy Holder SMS + Email)
+  /**
+   * Permanent Driver NFC Card OTP Activation (Policy Holder SMS + Email)
+   * -------------------------------------------------------------------------
+   * Branch approval & physical NFC encoding leave Permanent Driver cards in
+   * an INACTIVE state. This flow sends a dual-channel OTP to the Policy Holder
+   * and activates the driver's NFC pass only after backend verification.
+   */
   const handleOpenPermOtpModal = (req: RegistrationRequest) => {
     setPermOtpModalReq(req);
     setPermOtpSent(false);

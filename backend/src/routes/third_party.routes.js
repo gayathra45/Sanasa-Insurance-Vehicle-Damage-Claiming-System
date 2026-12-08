@@ -2615,7 +2615,13 @@ async function requireDriverSession(req, res, next) {
 
     const now = new Date();
 
-    // 1. Handle Optional NFC Card Drivers (STRICT: Must be OTP-activated and within valid duration)
+    // 1. Handle Optional NFC Card Drivers
+    // SECURITY: Every protected portal API request re-checks the live MongoDB card record:
+    //   - Revoked / Disabled -> 403 CARD_REVOKED
+    //   - Blocked -> 403 CARD_BLOCKED
+    //   - Inactive / Unassigned / Pending OTP -> 403 CARD_NOT_ACTIVATED
+    //   - Past endDate -> immediately persisted as Expired + 403 ACCESS_EXPIRED
+    //   - Single-vehicle isolation -> driver can ONLY see/claim on `card.currentAssignment.vehiclePlate`
     if (payload.driverType === "TemporaryOptionalCard") {
       const card = await NfcCard.findOne({ cardId: payload.cardId });
       if (!card) {
@@ -2910,7 +2916,10 @@ router.post("/driver-session", async (req, res) => {
       });
     }
 
-    // 2. Check Optional NFC Card (STRICT: Must be OTP-activated with assigned vehicle & valid duration)
+    // 2. Check Optional NFC Card when physical NFC URL is tapped
+    // SECURITY: Even though the NFC URL opens, backend authorization denies session creation
+    // unless the card is OTP-activated (`activationStatus === "ACTIVE"`), has an assigned driver
+    // and vehicle, and is within its valid time window.
     const card = await NfcCard.findOne({ "currentAssignment.tokenHash": tokenHash });
     if (card) {
       const asg = card.currentAssignment || {};

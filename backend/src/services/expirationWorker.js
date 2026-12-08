@@ -7,6 +7,19 @@ import { emitNfcCardUpdated, emitThirdPartyRequestUpdated, emitNotification } fr
 
 let intervalRef = null;
 
+/**
+ * Background Auto-Expiration & 24-Hour Warning Worker
+ * ---------------------------------------------------------------------------
+ * Runs every 30 seconds on the backend server to:
+ *   1. Automatically mark Optional NFC Cards & Permanent Driver passes as EXPIRED
+ *      once their `endDate` passes.
+ *   2. Activate scheduled passes once their `startDate` arrives.
+ *   3. Send a 24-hour pre-expiry SMS + In-App notification to the Policy Holder.
+ *
+ * NOTE: Real-time expiration is ALSO enforced on every protected API request in
+ * `third_party.routes.js`, so expired drivers lose access immediately even before
+ * this 30-second worker tick runs.
+ */
 export function initExpirationWorker() {
   if (intervalRef) return;
 
@@ -60,6 +73,9 @@ export function initExpirationWorker() {
             ]
           });
 
+          // Mark card EXPIRED while KEEPING tokenHash, rawToken, and accessUrl intact.
+          // This ensures tapping the physical NFC card displays "Access Expired" instead
+          // of "Invalid Token", and lets the Policy Holder reuse the card later via OTP.
           card.status = "Expired";
           card.activationStatus = "EXPIRED";
           card.currentAssignment.status = "Expired";

@@ -159,7 +159,16 @@ const safeCurrency = (val?: number | null) => {
   return val.toLocaleString("en-LK");
 };
 
-// 6-Stage Request Issuance Lifecycle
+/**
+ * 6-Stage Branch NFC Card Order Fulfillment Lifecycle
+ * ---------------------------------------------------------------------------
+ * 1. Request Submitted    -> ORDER_PLACED
+ * 2. Approved             -> ORDER_RECEIVED_BY_BRANCH (generates INACTIVE NFC tokens)
+ * 3. Processing           -> PROCESSING
+ * 4. NFC Card Preparation -> NFC_CARD_PREPARATION (write & test physical cards via NFC Writer)
+ * 5. Ready for Collection -> COMPLETED_READY_FOR_COLLECTION (sends dynamic Branch SMS)
+ * 6. Collected            -> COLLECTED (cards remain INACTIVE until Policy Holder OTP activation)
+ */
 const LIFECYCLE_STEPS = [
   {
     key: "Request Submitted",
@@ -681,7 +690,11 @@ export default function OptionalCardRequestsTab({
     }
   };
 
-  // 3b. Move to Stage 4: NFC Card Preparation Handler
+  /**
+   * Stage 4 Handler: Move Order to "NFC Card Preparation"
+   * Indicates branch staff are encoding and testing physical NFC cards.
+   * Cards remain strictly INACTIVE until the Policy Holder verifies OTP.
+   */
   const handleNfcPreparation = async () => {
     if (!selectedOrder || !staffInfo?._id) return;
     setActionLoading(true);
@@ -708,7 +721,11 @@ export default function OptionalCardRequestsTab({
     }
   };
 
-  // 4b. Retry Failed Ready-for-Collection SMS (Strictly prevented if already sent)
+  /**
+   * Safe SMS Retry Handler for "Ready for Collection"
+   * Only shown when the initial Ready-for-Collection SMS failed to deliver.
+   * Backend strictly rejects retries if an SMS was already delivered successfully.
+   */
   const handleRetryReadySms = async () => {
     if (!selectedOrder || !staffInfo?._id) return;
     setActionLoading(true);

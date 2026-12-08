@@ -1,5 +1,17 @@
 import mongoose from "mongoose";
 
+/**
+ * NFC Card Order Schema (MongoDB Collection: "nfccardorders")
+ * ---------------------------------------------------------------------------
+ * Tracks a Policy Holder's physical NFC card purchase order from initial
+ * placement through all 6 branch fulfillment stages:
+ *   1. ORDER_PLACED                   ("Request Submitted")
+ *   2. ORDER_RECEIVED_BY_BRANCH       ("Approved")
+ *   3. PROCESSING                     ("Processing")
+ *   4. NFC_CARD_PREPARATION           ("NFC Card Preparation")
+ *   5. COMPLETED_READY_FOR_COLLECTION ("Ready for Collection") -> triggers Policy Holder SMS
+ *   6. COLLECTED                      ("Collected")            -> cards still remain INACTIVE
+ */
 const nfcCardOrderSchema = new mongoose.Schema(
   {
     orderNumber: {
@@ -57,6 +69,7 @@ const nfcCardOrderSchema = new mongoose.Schema(
       type: String,
       default: "Temporary driver access"
     },
+    // Human-readable order status displayed in dashboards
     status: {
       type: String,
       enum: [
@@ -75,6 +88,7 @@ const nfcCardOrderSchema = new mongoose.Schema(
       default: "Request Submitted",
       index: true
     },
+    // Standardized machine-readable stage code for the 6-stage tracking lifecycle
     stageCode: {
       type: String,
       enum: [
@@ -90,6 +104,7 @@ const nfcCardOrderSchema = new mongoose.Schema(
       default: "ORDER_PLACED",
       index: true
     },
+    // Dynamic MongoDB _id of the assigned Branch (OfficeStaff) handling this order
     branchId: {
       type: String,
       default: ""
@@ -98,6 +113,7 @@ const nfcCardOrderSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    // Full chronological tracking history (previous -> new status, staff member, branch, timestamp)
     statusHistory: [
       {
         previousStatus: { type: String, default: "" },
@@ -122,6 +138,8 @@ const nfcCardOrderSchema = new mongoose.Schema(
       confirmedByStaffName: { type: String, default: "" },
       notes: { type: String, default: "" }
     },
+    // Tracks the automatic "Card Ready for Collection" SMS so we NEVER send duplicates
+    // and allow authorized branch staff to safely retry ONLY if delivery failed.
     readySmsNotification: {
       status: {
         type: String,

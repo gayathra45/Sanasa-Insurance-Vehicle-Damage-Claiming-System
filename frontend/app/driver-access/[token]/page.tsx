@@ -1917,7 +1917,16 @@ export default function ThirdPartyDriverPortalPage() {
     );
   }
 
-  // Error / Inactive / Expired / Revocation Screen (ZERO protected vehicle or policy info shown)
+  /**
+   * Blocked / Inactive / Expired NFC Card Guard Screen
+   * -------------------------------------------------------------------------
+   * Shown whenever backend `/api/third-party/driver-session` rejects the token.
+   * Deliberately displays ZERO protected vehicle, policy, or claim details:
+   *   - CARD_NOT_ACTIVATED -> "Access Not Activated" (amber shield banner)
+   *   - ACCESS_EXPIRED     -> "Access Expired" (orange banner)
+   *   - CARD_BLOCKED       -> "Access Temporarily Blocked"
+   *   - CARD_REVOKED       -> "Access Link Inactive or Revoked"
+   */
   if (error || !sessionToken) {
     const isNotActivated =
       errorCode === "CARD_NOT_ACTIVATED" ||

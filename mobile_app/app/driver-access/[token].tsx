@@ -533,6 +533,13 @@ export default function MobileDriverPortalScreen() {
     );
   }
 
+  /**
+   * Blocked / Inactive / Expired NFC Card Guard Screen (Mobile)
+   * -------------------------------------------------------------------------
+   * Rendered when the backend rejects the NFC token before creating a driver session.
+   * Ensures ZERO vehicle, policy, or claim details are exposed for unactivated,
+   * expired, temporarily blocked, or revoked NFC cards.
+   */
   if (error || !sessionToken) {
     const isNotActivated =
       errorCode === "CARD_NOT_ACTIVATED" ||

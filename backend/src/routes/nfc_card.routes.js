@@ -33,7 +33,13 @@ const getStripe = () => {
   return new Stripe(secretKey);
 };
 
-// Helper to resolve Branch display name, ID, and contact phone dynamically from MongoDB
+/**
+ * Helper: Resolve Branch Display Name, MongoDB ID, and Contact Phone Dynamically
+ * ---------------------------------------------------------------------------
+ * Queries the `OfficeStaff` collection so SMS notifications (such as
+ * "Card Ready for Collection") ALWAYS use the real branch name and phone number
+ * stored in MongoDB instead of hardcoded values.
+ */
 async function resolveBranchContact(branchName) {
   const cleanName = String(branchName || "").trim();
   const baseName = cleanName.replace(/\s+Branch$/i, "").trim();
@@ -60,7 +66,20 @@ function maskEmail(email) {
   return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
 }
 
-// Helper: Dispatch cryptographically secure 6-digit OTP to Policy Holder's REGISTERED SMS & Email ONLY
+/**
+ * Helper: Dispatch 6-Digit Activation OTP to Policy Holder (BOTH SMS & Email)
+ * ---------------------------------------------------------------------------
+ * SECURITY RULES ENFORCED HERE:
+ *   1. Contact info is fetched strictly from the Policy Holder's `User` record in MongoDB
+ *      (NEVER from driver-entered phone numbers or emails).
+ *   2. Enforces a 45-second resend cooldown to prevent SMS/email spam.
+ *   3. Invalidates all prior unused OTPs for the same card/registration while keeping
+ *      them in MongoDB as an audit trail (`isInvalidated: true`).
+ *   4. Generates a cryptographically random 6-digit OTP, stores ONLY its SHA-256 hash,
+ *      and NEVER logs or returns the plaintext OTP.
+ *   5. Attempts delivery on BOTH SMS and Email and returns per-channel status so the
+ *      UI can warn the user and offer a retry if either channel fails.
+ */
 async function dispatchPolicyHolderActivationOtp({
   policyHolderNic,
   purpose,
@@ -245,7 +264,17 @@ async function dispatchPolicyHolderActivationOtp({
   };
 }
 
-// Helper: Verify Policy Holder OTP securely & mark as used (preserving audit trail)
+/**
+ * Helper: Verify Policy Holder 6-Digit OTP Securely
+ * ---------------------------------------------------------------------------
+ * Checks in order:
+ *   1. Valid 6-digit numeric format.
+ *   2. Active, uninvalidated, unused OTP exists for this Policy Holder & card/driver.
+ *   3. Current time is before `expiresAt` (10-minute validity window).
+ *   4. Attempt counter is below `maxAttempts` (max 5 wrong guesses).
+ *   5. SHA-256 hash matches. On success, marks `isVerified = true` and `isUsed = true`
+ *      so the same OTP can NEVER be reused while preserving audit history.
+ */
 async function verifyPolicyHolderActivationOtp({ policyHolderNic, purpose, cardId = "", registrationId = "", otp }) {
   const cleanNic = String(policyHolderNic || "").trim().toUpperCase();
   const cleanOtp = String(otp || "").trim();
@@ -308,7 +337,17 @@ async function verifyPolicyHolderActivationOtp({ policyHolderNic, purpose, cardI
   return otpRecord;
 }
 
-// Helper: Resolve authoritative Optional Driver access duration dates on the backend
+/**
+ * Helper: Authoritatively Calculate Optional Driver Access Dates on the Backend
+ * ---------------------------------------------------------------------------
+ * Never trusts frontend-calculated expiry dates for preset durations:
+ *   - "1 Week"  -> starts now, expires in exactly 7 days
+ *   - "2 Weeks" -> starts now, expires in exactly 14 days
+ *   - "3 Weeks" -> starts now, expires in exactly 21 days
+ *   - "4 Weeks" -> starts now, expires in exactly 28 days
+ *   - "Custom"  -> validates user-selected From Date & To Date (rejects To < From or past dates)
+ * Access duration ALWAYS begins only after OTP verification succeeds.
+ */
 function resolveOptionalAccessDates({ durationType, startDate, endDate }) {
   const now = new Date();
   const presetDaysMap = {

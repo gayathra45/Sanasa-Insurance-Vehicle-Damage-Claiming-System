@@ -80,6 +80,10 @@ export default function PolicyHolderProfile() {
 
   // Edit Mode state for Personal info
   const [isEditingPersonal, setIsEditingPersonal] = useState(false);
+  const isEditingPersonalRef = useRef(false);
+  useEffect(() => {
+    isEditingPersonalRef.current = isEditingPersonal;
+  }, [isEditingPersonal]);
   const [personalForm, setPersonalForm] = useState({
     firstName: "",
     lastName: "",
@@ -107,6 +111,10 @@ export default function PolicyHolderProfile() {
 
   // Edit Mode state for Bank info
   const [isEditingBank, setIsEditingBank] = useState(false);
+  const isEditingBankRef = useRef(false);
+  useEffect(() => {
+    isEditingBankRef.current = isEditingBank;
+  }, [isEditingBank]);
   const [bankForm, setBankForm] = useState({
     bankName: "",
     branchName: "",
@@ -164,21 +172,25 @@ export default function PolicyHolderProfile() {
   }, [router]);
 
   const initForms = (u: any) => {
-    setPersonalForm({
-      firstName: u.firstName || "",
-      lastName: u.lastName || "",
-      mobile: u.mobile || "",
-      email: u.email || "",
-      address: u.address || "",
-      province: u.province || "",
-      city: u.city || ""
-    });
-    setBankForm({
-      bankName: u.bankDetails?.bankName || "",
-      branchName: u.bankDetails?.branchName || "",
-      accountNumber: u.bankDetails?.accountNumber || "",
-      accountHolderName: u.bankDetails?.accountHolderName || `${u.firstName || ""} ${u.lastName || ""}`.trim()
-    });
+    if (!isEditingPersonalRef.current) {
+      setPersonalForm({
+        firstName: u.firstName || "",
+        lastName: u.lastName || "",
+        mobile: u.mobile || "",
+        email: u.email || "",
+        address: u.address || "",
+        province: u.province || "",
+        city: u.city || ""
+      });
+    }
+    if (!isEditingBankRef.current) {
+      setBankForm({
+        bankName: u.bankDetails?.bankName || "",
+        branchName: u.bankDetails?.branchName || "",
+        accountNumber: u.bankDetails?.accountNumber || "",
+        accountHolderName: u.bankDetails?.accountHolderName || `${u.firstName || ""} ${u.lastName || ""}`.trim()
+      });
+    }
     if (u.profilePhoto) {
       setPreviewPhoto(u.profilePhoto);
     }

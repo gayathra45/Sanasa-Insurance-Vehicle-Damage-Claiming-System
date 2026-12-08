@@ -1,5 +1,21 @@
 import mongoose from "mongoose";
 
+/**
+ * NFC Card Schema (MongoDB Collection: "nfccards")
+ * ---------------------------------------------------------------------------
+ * Represents a single physical Optional / Temporary NFC Card issued to a
+ * Policy Holder by their assigned SANASA branch.
+ *
+ * KEY SECURITY LIFECYCLE:
+ *   1. Branch creates card -> status: "Pending Preparation", activationStatus: "INACTIVE"
+ *   2. Branch encodes & marks ready -> status: "Available", activationStatus: "INACTIVE"
+ *      (Physical card still shows "Access Not Activated" if tapped!)
+ *   3. Policy Holder registers a driver + verifies SMS & Email OTP ->
+ *      status: "Active", activationStatus: "ACTIVE" (Access timer starts now!)
+ *   4. Duration ends -> status: "Expired", activationStatus: "EXPIRED"
+ *      (Physical card URL/token is preserved so tapping shows "Access Expired"
+ *       and the Policy Holder can reuse the card later with a new OTP.)
+ */
 const nfcCardSchema = new mongoose.Schema(
   {
     cardId: {
@@ -38,6 +54,7 @@ const nfcCardSchema = new mongoose.Schema(
       default: null,
       index: true
     },
+    // High-level workflow status of the physical card
     status: {
       type: String,
       enum: [
@@ -55,22 +72,29 @@ const nfcCardSchema = new mongoose.Schema(
       default: "Inactive",
       index: true
     },
+    // Strict security gate checked on EVERY NFC tap and protected driver API call.
+    // Only "ACTIVE" allows access; all other states block protected vehicle/claim routes.
     activationStatus: {
       type: String,
       enum: ["INACTIVE", "PENDING_VERIFICATION", "ACTIVE", "EXPIRED", "DEACTIVATED", "REVOKED"],
       default: "INACTIVE",
       index: true
     },
+    // Distinguishes Optional (time-limited) vs Permanent driver cards
     driverType: {
       type: String,
       enum: ["Optional", "Permanent"],
       default: "Optional"
     },
+    // Audit timestamps for when the card was OTP-activated or manually deactivated
     activatedAt: { type: Date, default: null },
     activatedBy: { type: String, default: "" },
     deactivatedAt: { type: Date, default: null },
     deactivatedBy: { type: String, default: "" },
     deactivationReason: { type: String, default: "" },
+    // Currently active (or most recent) driver assigned to this physical NFC card.
+    // NOTE: tokenHash / rawToken / accessUrl are NEVER wiped on expiration or termination
+    // so the physical NFC tag does not need to be re-encoded.
     currentAssignment: {
       assignmentId: { type: String, default: "", index: true },
       driverName: { type: String, default: "" },
@@ -105,6 +129,7 @@ const nfcCardSchema = new mongoose.Schema(
       assignedAt: { type: Date, default: null },
       assignedBy: { type: String, default: "" }
     },
+    // Complete audit log of every activation, deactivation, expiration, or revocation event
     activationHistory: [
       {
         action: { type: String, required: true }, // "ACTIVATED", "DEACTIVATED", "EXPIRED", "REVOKED", "BLOCKED", "UNBLOCKED"

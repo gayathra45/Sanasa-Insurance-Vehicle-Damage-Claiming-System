@@ -265,7 +265,13 @@ export default function ThirdPartyNfcSection({
     }
   }, [subTab, fetchCards, fetchOrders]);
 
-  // Duration Preset Change Helper (1-4 Weeks + Custom Date Range Modal)
+  /**
+   * Optional Driver Duration Selector (Mobile)
+   * -------------------------------------------------------------------------
+   * Supports 1 Week (7d), 2 Weeks (14d), 3 Weeks (21d), 4 Weeks (28d), and
+   * "Custom" (opens the Custom Date-Range Modal with From/To date validation).
+   * The actual access timer starts on the backend ONLY after OTP activation.
+   */
   const handleDurationChange = (preset: string) => {
     if (preset === "Custom") {
       setCustomFromDate(assignStartDate ? assignStartDate.slice(0, 10) : new Date().toISOString().slice(0, 10));
@@ -292,6 +298,10 @@ export default function ThirdPartyNfcSection({
     setAssignEndDate(end.toISOString().slice(0, 10));
   };
 
+  /**
+   * Validates the Custom From/To Date Range before closing the popup modal.
+   * Ensures YYYY-MM-DD format and prevents selecting a To Date earlier than From Date.
+   */
   const handleConfirmCustomDurationMobile = () => {
     setCustomDateError(null);
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;

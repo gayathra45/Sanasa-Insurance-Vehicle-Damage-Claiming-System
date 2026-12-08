@@ -174,6 +174,9 @@ const thirdPartyRegistrationSchema = new mongoose.Schema(
       handedOverBy: { type: String, default: "" },
       handoverNotes: { type: String, default: "" }
     },
+    // Security activation state for Permanent Driver NFC cards.
+    // Newly approved Permanent Driver cards start INACTIVE and require Policy Holder
+    // SMS + Email OTP verification before the driver can access protected vehicle APIs.
     activation: {
       status: {
         type: String,

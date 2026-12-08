@@ -133,6 +133,11 @@ export default function PolicyHolderProfilePage() {
 
   // Edit states
   const [isEditingPersonal, setIsEditingPersonal] = useState(false);
+  // Keep a live ref so the 6-second background polling never overwrites the user's in-progress typing
+  const isEditingPersonalRef = useRef(false);
+  useEffect(() => {
+    isEditingPersonalRef.current = isEditingPersonal;
+  }, [isEditingPersonal]);
   const [savingPersonal, setSavingPersonal] = useState(false);
   const [personalForm, setPersonalForm] = useState({
     mobile: "",
@@ -222,13 +227,16 @@ export default function PolicyHolderProfilePage() {
 
       if (data.user) {
         setUser(data.user);
-        setPersonalForm({
-          mobile: data.user.mobile || "",
-          email: data.user.email || "",
-          address: data.user.address || "",
-          city: data.user.city || "",
-          province: data.user.province || ""
-        });
+        // Only sync form fields from server when the user is NOT actively editing
+        if (!isEditingPersonalRef.current) {
+          setPersonalForm({
+            mobile: data.user.mobile || "",
+            email: data.user.email || "",
+            address: data.user.address || "",
+            city: data.user.city || "",
+            province: data.user.province || ""
+          });
+        }
         // Update local session
         await AsyncStorage.setItem("logged_in_user", JSON.stringify(data.user));
       }
@@ -296,11 +304,13 @@ export default function PolicyHolderProfilePage() {
     })();
   }, []);
 
-  // Real-time polling
+  // Real-time polling (pauses profile refresh while user is editing form fields)
   useEffect(() => {
     if (!userNic) return;
     const interval = setInterval(() => {
-      fetchProfile(userNic, true);
+      if (!isEditingPersonalRef.current) {
+        fetchProfile(userNic, true);
+      }
     }, 6000);
     return () => clearInterval(interval);
   }, [userNic]);
@@ -926,7 +936,20 @@ export default function PolicyHolderProfilePage() {
               </View>
               <TouchableOpacity
                 style={[styles.editBtn, isEditingPersonal && styles.editBtnCancel]}
-                onPress={() => setIsEditingPersonal(!isEditingPersonal)}
+                onPress={() => {
+                  const nextEditing = !isEditingPersonal;
+                  if (nextEditing && user) {
+                    // Load latest saved values once when entering edit mode
+                    setPersonalForm({
+                      mobile: user.mobile || "",
+                      email: user.email || "",
+                      address: user.address || "",
+                      city: user.city || "",
+                      province: user.province || ""
+                    });
+                  }
+                  setIsEditingPersonal(nextEditing);
+                }}
                 activeOpacity={0.8}
               >
                 <Ionicons name={isEditingPersonal ? "close" : "create-outline"} size={14} color={isEditingPersonal ? "#475569" : "#ffffff"} />
