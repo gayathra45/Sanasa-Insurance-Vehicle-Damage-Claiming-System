@@ -97,7 +97,7 @@ function maskBankAccount(acc) {
 }
 
 /**
- * Check if a query attempts to extract sensitive credentials
+ * Check if a query attempts to extract sensitive credentials or protected internal secrets
  */
 function isAskingSensitiveData(query = "") {
   const q = query.toLowerCase();
@@ -107,10 +107,43 @@ function isAskingSensitiveData(query = "") {
     q.includes("passwordhash") ||
     q.includes("secret") ||
     q.includes("otp") ||
-    q.includes("pin") ||
+    q.includes("pin code") ||
+    /\bpin\b/.test(q) ||
     q.includes("resettoken") ||
     q.includes("session token") ||
-    (q.includes("bank account") && (q.includes("full") || q.includes("complete") || q.includes("number")))
+    q.includes("access token") ||
+    q.includes("nfc token") ||
+    q.includes("rawtoken") ||
+    q.includes("tokenhash") ||
+    q.includes("api key") ||
+    q.includes("apikey") ||
+    q.includes("jwt") ||
+    q.includes("bearer") ||
+    q.includes("cvv") ||
+    q.includes("credit card") ||
+    q.includes("stripe key") ||
+    q.includes("database dump") ||
+    (q.includes("bank account") && (q.includes("full") || q.includes("complete") || q.includes("number") || q.includes("unmasked")))
+  );
+}
+
+/**
+ * Check if a non-staff user is trying to access another user's private records
+ */
+function isAskingOtherUsersData(query = "") {
+  const q = query.toLowerCase();
+  return (
+    q.includes("other user") ||
+    q.includes("another user") ||
+    q.includes("other policyholder") ||
+    q.includes("another policyholder") ||
+    q.includes("other customer") ||
+    q.includes("all users") ||
+    q.includes("all policyholders") ||
+    q.includes("all customers") ||
+    q.includes("all claims in") ||
+    q.includes("everyone's") ||
+    q.includes("someone else")
   );
 }
 
@@ -504,8 +537,16 @@ router.post("/message", async (req, res) => {
     // ── 0. STRICT PRIVACY GUARDRAIL (SENSITIVE DATA PROTECTION) ──────────────
     if (isAskingSensitiveData(cleanMsg)) {
       return res.json({
-        reply: `🔒 **Security & Data Privacy Protection Notice**\n\nConfidential credentials—including user passwords, password hashes, authentication tokens, security OTPs, reset session tokens, and unmasked bank account numbers—are **strictly protected by Sanasa Security Policies**.\n\nAI agents are strictly prohibited from retrieving, displaying, or processing sensitive credentials. You can safely look up public policyholder records, vehicle specifications, claim statuses, assigned agents, and document verification checklists.`,
+        reply: `🔒 **Security & Data Privacy Protection Notice**\n\nConfidential credentials—including user passwords, password hashes, authentication/NFC tokens, security OTPs, API keys, and unmasked bank account numbers—are **strictly protected by Sanasa Security Policies**.\n\nI cannot retrieve, display, or share sensitive credentials under any circumstance.`,
         source: "sensitive_data_protection_guardrail"
+      });
+    }
+
+    // ── 0.05 CROSS-USER PRIVACY GUARDRAIL FOR POLICYHOLDERS & DRIVERS ────────
+    if (!isStaffOrAdmin && !isGuest && isAskingOtherUsersData(cleanMsg)) {
+      return res.json({
+        reply: `🔒 **Strict Account Privacy Protection**\n\nFor customer data protection and privacy, I can **only** access and display claims, vehicles, and profile records belonging to **your own verified account**.\n\nDetails of other policyholders, other users' claims, or external vehicles are strictly restricted and cannot be accessed.`,
+        source: "cross_user_privacy_guardrail"
       });
     }
 
@@ -537,56 +578,89 @@ router.post("/message", async (req, res) => {
       }
     }
 
-    // ── 1. Check for Explicit Claim ID in Query ──────────────────────────────
+    // ── 1. Check for Explicit Claim ID in Query (EXACT MATCH + STRICT OWNERSHIP) ─
     const claimMatch = cleanMsg.match(/\b(CLM[-\s]?[0-9a-zA-Z]+(?:[-\s]?[0-9a-zA-Z]+)*)\b/i);
     let matchedClaim = null;
 
     if (claimMatch && claimMatch[1] && !isGuest) {
       const rawClaimId = claimMatch[1].trim();
-      const normalizedRegex = new RegExp("^" + rawClaimId.replace(/[\s-]/g, "[- ]?"), "i");
-      matchedClaim = await Claim.findOne({ claimNumber: normalizedRegex });
+      // STRICT EXACT MATCH anchored at both ^ and $ so "CLM-0000-002" NEVER matches "CLM-0000-0021"!
+      const escapedClaim = rawClaimId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[\s-]+/g, "[-\\s]?");
+      const exactClaimRegex = new RegExp("^" + escapedClaim + "$", "i");
+
+      const claimFilter = { claimNumber: exactClaimRegex };
+
+      if (userRole === "policy_holder") {
+        const verifiedNic = (userNic || "").trim().toUpperCase();
+        if (!verifiedNic) {
+          return res.json({
+            reply: `🔒 **Account Verification Required**\n\nFor your privacy and security, I can only look up claims when your policyholder account session is verified. Please log in again and retry.`,
+            source: "policyholder_unverified_guardrail"
+          });
+        }
+        // Strictly scope DB query to ONLY this logged-in policyholder's own claims!
+        claimFilter.userNic = new RegExp(`^${verifiedNic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+      } else if (isDriver) {
+        const cleanDriverNic = (userNic || thirdPartyData?.driverNicRaw || "").trim().toUpperCase();
+        const cleanDriverName = (userName || thirdPartyData?.driverName || "").trim();
+        const allowedPlates = (thirdPartyData?.vehicles || [])
+          .map((v) => (v.numberPlate || "").trim().toUpperCase())
+          .filter(Boolean);
+        const driverOr = [];
+        if (cleanDriverNic) {
+          driverOr.push({ "submittedByDriver.driverNic": new RegExp(`^${cleanDriverNic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+        }
+        if (cleanDriverName) {
+          driverOr.push({ "submittedByDriver.driverName": new RegExp(`^${cleanDriverName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+        }
+        if (allowedPlates.length > 0) {
+          claimFilter.vehiclePlate = { $in: allowedPlates };
+        }
+        if (driverOr.length > 0) {
+          claimFilter.$or = driverOr;
+        } else if (allowedPlates.length === 0) {
+          return res.json({
+            reply: `🔒 **Driver Privacy Protection**\n\nFor security and privacy, you can only view claims linked to your own authorized driver pass.`,
+            source: "driver_privacy_guardrail"
+          });
+        }
+      } else if (userRole === "agent") {
+        const agentOr = [];
+        if (userName && userName.trim()) {
+          agentOr.push({ assignedAgent: new RegExp(userName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") });
+        }
+        if (staffBranch) {
+          agentOr.push({ branch: new RegExp(`^${staffBranch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+        }
+        if (agentOr.length > 0) {
+          claimFilter.$or = agentOr;
+        }
+      } else if (userRole === "office_staff" && staffBranch) {
+        claimFilter.branch = new RegExp(`^${staffBranch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+      }
+
+      matchedClaim = await Claim.findOne(claimFilter);
 
       const isSimpleClaimQuery =
-        cleanMsg.length < 50 ||
+        cleanMsg.length < 60 ||
         lowerMsg.includes("status") ||
         lowerMsg.includes("detail") ||
         lowerMsg.includes("claim") ||
         lowerMsg.includes("what is") ||
         lowerMsg.includes("show") ||
+        lowerMsg.includes("track") ||
         lowerMsg.includes("document");
 
       if (matchedClaim) {
-        const activeNic = (userNic || "").trim().toUpperCase();
-        if (userRole === "policy_holder" && activeNic && matchedClaim.userNic && matchedClaim.userNic.toUpperCase() !== activeNic) {
-          return res.json({
-            reply: `🔒 For privacy and data security, you can only view claims registered under your own verified policyholder account.`,
-            source: "policyholder_privacy_guardrail"
-          });
-        }
-
-        if (isDriver) {
-          const cleanDriverNic = (userNic || "").trim().toUpperCase();
-          const cleanDriverName = (userName || "").trim().toLowerCase();
-          const isDriverOwner =
-            (cleanDriverNic && matchedClaim.submittedByDriver?.driverNic && matchedClaim.submittedByDriver.driverNic.toUpperCase() === cleanDriverNic) ||
-            (cleanDriverName && matchedClaim.submittedByDriver?.driverName && matchedClaim.submittedByDriver.driverName.toLowerCase().includes(cleanDriverName));
-
-          if (!isDriverOwner && matchedClaim.submittedByDriver?.isThirdParty) {
-            return res.json({
-              reply: `🔒 For privacy and data security, you can only view claims lodged under your own authorized driver pass.`,
-              source: "driver_privacy_guardrail"
-            });
-          }
-        }
-
         if (isSimpleClaimQuery) {
           const reply = formatClaimDetails(matchedClaim);
           return res.json({ reply, source: "database_claim_lookup", claimNumber: matchedClaim.claimNumber });
         }
-      } else if (!matchedClaim && (lowerMsg.startsWith("clm") || lowerMsg.includes("status of clm"))) {
+      } else {
+        // Privacy-safe response: NEVER reveal whether another user owns this claim ID!
         return res.json({
-          reply: `🔍 I searched the Sanasa Claims Registry for **${rawClaimId.toUpperCase()}**, but could not find any active claim matching that ID.\n\nPlease double check the claim number (format: \`CLM-XXXX-XXXX\`).`,
-          source: "database_claim_not_found"
+          reply: `🔒 **Claim Not Found Under Your Account**\n\nI could not find an exact match for **\`${rawClaimId.toUpperCase()}\`** under your authorized account.\n\n• Please check the exact Claim Number (e.g., \`CLM-0000-0021\` — partial numbers are not matched for privacy).\n• For data protection, I can only display claims registered to **your own account**.`,
+          source: "database_claim_not_found_private"
         });
       }
     }
@@ -785,7 +859,34 @@ router.post("/message", async (req, res) => {
       lowerMsg.includes("where is my claim") ||
       (lowerMsg.includes("claims") && (lowerMsg.includes("my") || lowerMsg.includes("i have") || lowerMsg.includes("for me")));
 
-    const activeNic = (!isGuest && userRole === "policy_holder") ? (userNic || (nicMatch ? nicMatch[1] : "")).trim().toUpperCase() : "";
+    // STRICT POLICYHOLDER IDENTITY: ONLY trust the authenticated session userNic (NEVER an NIC typed in chat!)
+    const activeNic = (!isGuest && userRole === "policy_holder") ? (userNic || "").trim().toUpperCase() : "";
+
+    // Block Policyholder from querying ANOTHER person's NIC
+    if (!isGuest && userRole === "policy_holder" && nicMatch) {
+      const queriedNic = nicMatch[1].trim().toUpperCase();
+      if (!activeNic || queriedNic !== activeNic) {
+        return res.json({
+          reply: `🔒 **Privacy Protection Notice**\n\nFor strict customer data protection, you can only view insurance records linked to **your own verified NIC**.\n\nLooking up another person's NIC (\`${queriedNic}\`) or account details is not permitted.`,
+          source: "policyholder_other_nic_guardrail"
+        });
+      }
+    }
+
+    // Block Policyholder from querying ANOTHER person's vehicle plate
+    if (!isGuest && userRole === "policy_holder" && plateMatch && activeNic) {
+      const queriedPlateClean = plateMatch[1].replace(/[\s-]/g, "").toUpperCase();
+      const myUserDoc = await User.findOne({ nic: activeNic }).lean();
+      const myPlates = (myUserDoc?.vehicles || []).map((v) =>
+        (v.numberPlate || "").replace(/[\s-]/g, "").toUpperCase()
+      );
+      if (!myPlates.includes(queriedPlateClean)) {
+        return res.json({
+          reply: `🔒 **Vehicle Privacy Protection Notice**\n\nVehicle **${formatPlate(queriedPlateClean)}** is not registered under your verified policyholder account.\n\nFor data privacy, I can only provide policy, claim, and inspection details for your own registered vehicles.`,
+          source: "policyholder_other_vehicle_guardrail"
+        });
+      }
+    }
 
     if (isAskingMyClaims && !isGuest && userRole === "policy_holder") {
       if (activeNic) {
@@ -1094,6 +1195,7 @@ router.post("/message", async (req, res) => {
         const userDoc = await User.findOne({ nic: activeNic });
         dynamicContext += `\n[VERIFIED DATABASE CONTEXT FOR LOGGED-IN POLICYHOLDER]:\n`;
         dynamicContext += `User NIC: ${activeNic}\n`;
+        dynamicContext += `STRICT ACCOUNT PRIVACY RULE: You may ONLY discuss this logged-in policyholder's own vehicles, claims, and profile shown below. NEVER reveal, guess, or confirm any details about other users, other NICs, other vehicles, or other claim numbers.\n`;
         if (userDoc) {
           dynamicContext += `Name: ${userDoc.firstName || ""} ${userDoc.lastName || ""}\n`;
           if (userDoc.vehicles && userDoc.vehicles.length > 0) {
