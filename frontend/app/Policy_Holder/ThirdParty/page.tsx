@@ -146,7 +146,8 @@ interface RegistrationRequest {
 interface NfcCard {
   _id: string;
   cardId: string;
-  status: "Available" | "Scheduled" | "Active" | "Temporarily Blocked" | "Expired" | "Revoked" | "Disabled";
+  status: "Inactive" | "Pending Preparation" | "Ready for Collection" | "Available" | "Scheduled" | "Active" | "Temporarily Blocked" | "Expired" | "Revoked" | "Disabled";
+  activationStatus?: "INACTIVE" | "PENDING_VERIFICATION" | "ACTIVE" | "EXPIRED" | "DEACTIVATED" | "REVOKED";
   currentAssignment?: {
     assignmentId: string;
     driverDetails: {
@@ -3941,61 +3942,81 @@ export default function ThirdPartyPage() {
                             </span>
                           </div>
 
-                          {/* Assignment Info */}
+                          {/* Assignment Info (supports both flat MongoDB fields & nested fallback) */}
                           <div className="py-4 text-xs space-y-2">
-                            {card.currentAssignment && !isAvailable ? (
-                              <>
-                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
-                                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                                    Assigned Temporary Driver
-                                  </span>
-                                  <span className="text-slate-900 font-bold block text-sm">
-                                    {card.currentAssignment.driverDetails.fullName}
-                                  </span>
-                                  <span className="text-slate-500 block">
-                                    Tel: {card.currentAssignment.driverDetails.phoneNumber}
-                                  </span>
-                                </div>
+                            {(() => {
+                              const asg: any = card.currentAssignment;
+                              const resolvedDriverName = asg?.driverName || asg?.driverDetails?.fullName || "";
+                              const resolvedDriverPhone = asg?.driverPhone || asg?.driverDetails?.phoneNumber || "";
+                              const resolvedPlate = asg?.vehiclePlate || asg?.vehicleDetails?.numberPlate || "";
+                              const resolvedDurationType = asg?.durationType || asg?.duration?.durationType || "Custom";
+                              const resolvedStartDate = asg?.startDate || asg?.duration?.startDate || null;
+                              const resolvedEndDate = asg?.endDate || asg?.duration?.endDate || null;
 
-                                <div className="flex items-center justify-between text-slate-600">
-                                  <span>Covered Vehicle:</span>
-                                  <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
-                                    {card.currentAssignment.vehicleDetails.numberPlate}
-                                  </span>
-                                </div>
+                              if (asg && resolvedDriverName && !isAvailable) {
+                                return (
+                                  <>
+                                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
+                                      <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                                        {isExpired ? "Last Assigned Driver (Expired)" : "Assigned Temporary Driver"}
+                                      </span>
+                                      <span className="text-slate-900 font-bold block text-sm">
+                                        {resolvedDriverName}
+                                      </span>
+                                      {resolvedDriverPhone && (
+                                        <span className="text-slate-500 block">
+                                          Tel: {resolvedDriverPhone}
+                                        </span>
+                                      )}
+                                    </div>
 
-                                <div className="flex items-center justify-between text-slate-600">
-                                  <span>Duration:</span>
-                                  <span className="font-bold text-sky-700">
-                                    {card.currentAssignment.duration.durationType}
-                                  </span>
-                                </div>
+                                    {resolvedPlate && (
+                                      <div className="flex items-center justify-between text-slate-600">
+                                        <span>Covered Vehicle:</span>
+                                        <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
+                                          {resolvedPlate}
+                                        </span>
+                                      </div>
+                                    )}
 
-                                <div className="text-[11px] text-slate-400 pt-1">
-                                  Valid: {new Date(card.currentAssignment.duration.startDate).toLocaleDateString("en-GB")}{" "}
-                                  to {new Date(card.currentAssignment.duration.endDate).toLocaleDateString("en-GB")}
+                                    <div className="flex items-center justify-between text-slate-600">
+                                      <span>Duration:</span>
+                                      <span className="font-bold text-sky-700">
+                                        {resolvedDurationType}
+                                      </span>
+                                    </div>
+
+                                    {resolvedStartDate && resolvedEndDate && (
+                                      <div className="text-[11px] text-slate-400 pt-1">
+                                        Valid: {new Date(resolvedStartDate).toLocaleDateString("en-GB")}{" "}
+                                        to {new Date(resolvedEndDate).toLocaleDateString("en-GB")}
+                                      </div>
+                                    )}
+                                  </>
+                                );
+                              }
+
+                              return (
+                                <div className="py-6 text-center text-slate-400">
+                                  <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-8 h-8 mx-auto mb-1 text-emerald-500 opacity-80" />
+                                  <span className="font-semibold text-slate-600 block">Ready for Activation</span>
+                                  <span className="text-[11px] text-slate-400">Card is inactive and unassigned</span>
                                 </div>
-                              </>
-                            ) : (
-                              <div className="py-6 text-center text-slate-400">
-                                <HugeiconsIcon icon={CheckmarkCircle01Icon} className="w-8 h-8 mx-auto mb-1 text-emerald-500 opacity-80" />
-                                <span className="font-semibold text-slate-600 block">Ready for Assignment</span>
-                                <span className="text-[11px] text-slate-400">Card is vacant and unassigned</span>
-                              </div>
-                            )}
+                              );
+                            })()}
                           </div>
                         </div>
 
                         {/* Bottom Actions */}
                         <div className="pt-3 border-t border-slate-100 space-y-2">
-                          {isAvailable ? (
+                          {isAvailable || isExpired || card.status === "Inactive" ? (
                             <button
                               type="button"
                               onClick={() => handleOpenAssignModal(card)}
                               className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer border-none flex items-center justify-center gap-1.5"
                             >
                               <HugeiconsIcon icon={UserAdd01Icon} className="w-4 h-4" />
-                              <span>Assign Driver (+ OTP)</span>
+                              <span>{isExpired ? "Reactivate Driver (+ OTP)" : "Assign & Activate Driver (+ OTP)"}</span>
                             </button>
                           ) : (
                             <div className="flex items-center gap-2">
@@ -5106,19 +5127,19 @@ export default function ThirdPartyPage() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {historyCard.assignmentHistory.map((item, idx) => (
+                    {historyCard.assignmentHistory.map((item: any, idx) => (
                       <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
                         <div className="flex justify-between items-center">
-                          <span className="font-bold text-slate-800">{item.driverDetails.fullName}</span>
+                          <span className="font-bold text-slate-800">{item.driverName || item.driverDetails?.fullName || "Temporary Driver"}</span>
                           <span className="text-[10px] bg-slate-200 px-2 py-0.5 rounded-full font-semibold">
-                            {item.durationType}
+                            {item.durationType || "Custom"}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          Plate: <strong className="font-mono">{item.vehiclePlate}</strong> • Tel: {item.driverDetails.phoneNumber}
+                          Plate: <strong className="font-mono">{item.vehiclePlate || "—"}</strong> • Tel: {item.driverPhone || item.driverDetails?.phoneNumber || "—"}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          {new Date(item.startDate).toLocaleDateString("en-GB")} to {new Date(item.endDate).toLocaleDateString("en-GB")} • {item.completionReason}
+                          {item.startDate ? new Date(item.startDate).toLocaleDateString("en-GB") : "—"} to {item.endDate ? new Date(item.endDate).toLocaleDateString("en-GB") : "—"} • {item.endReason || item.completionReason || item.status || "Completed"}
                         </div>
                       </div>
                     ))}
