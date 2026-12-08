@@ -208,7 +208,15 @@ function getResultScore(item: any, queryWords: string[]): number {
   return score;
 }
 
-export default function FileNewClaim() {
+export interface DriverClaimMode {
+  sessionToken: string;
+  authorizedVehicles: Vehicle[];
+  initialVehiclePlate?: string;
+  onCancel?: () => void;
+  onSuccess?: (claimNumber: string) => void;
+}
+
+export default function FileNewClaim({ driverMode }: { driverMode?: DriverClaimMode } = {}) {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [userNic, setUserNic] = useState("");
 
@@ -430,6 +438,25 @@ export default function FileNewClaim() {
   ];
 
   useEffect(() => {
+    if (driverMode) {
+      const authList = (driverMode.authorizedVehicles || []).map((v) => ({
+        numberPlate: v.numberPlate,
+        vehicleType: v.vehicleType || "Car",
+        year: v.year || "",
+        company: v.company || "",
+        model: v.model || ""
+      }));
+      setVehicles(authList);
+      if (driverMode.initialVehiclePlate) {
+        setSelectedVehicle(driverMode.initialVehiclePlate);
+      } else if (authList.length === 1) {
+        setSelectedVehicle(authList[0].numberPlate);
+      }
+      setIsVehiclesLoading(false);
+      isRestored.current = true;
+      return;
+    }
+
     (async () => {
       // 1. Load user context
       const userStr = await AsyncStorage.getItem("logged_in_user");
@@ -988,9 +1015,17 @@ export default function FileNewClaim() {
     };
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/policy-holder/new-claim`, {
+      const submitEndpoint = driverMode
+        ? `${API_BASE_URL}/api/third-party/portal/submit-claim`
+        : `${API_BASE_URL}/api/policy-holder/new-claim`;
+      const submitHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (driverMode?.sessionToken) {
+        submitHeaders.Authorization = `Bearer ${driverMode.sessionToken}`;
+      }
+
+      const response = await fetch(submitEndpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: submitHeaders,
         body: JSON.stringify(claimData)
       });
       const data = await response.json();
@@ -1000,16 +1035,18 @@ export default function FileNewClaim() {
         return;
       }
 
-      // Save local reference for dashboard
-      await AsyncStorage.setItem("last_submitted_claim", JSON.stringify({
-        ...claimData,
-        claimNumber: data.claimNumber,
-        status: "Submitted",
-        createdAt: new Date().toISOString()
-      }));
+      if (!driverMode) {
+        // Save local reference for dashboard
+        await AsyncStorage.setItem("last_submitted_claim", JSON.stringify({
+          ...claimData,
+          claimNumber: data.claimNumber,
+          status: "Submitted",
+          createdAt: new Date().toISOString()
+        }));
 
-      // Clear the current claim draft
-      await AsyncStorage.removeItem("current_claim_draft");
+        // Clear the current claim draft
+        await AsyncStorage.removeItem("current_claim_draft");
+      }
 
       setGeneratedClaimNumber(data.claimNumber);
       setShowSuccessModal(true);
@@ -1498,7 +1535,16 @@ export default function FileNewClaim() {
 
             {/* Action Row */}
             <View style={styles.actionsRow}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => router.push("/PolicyHolder/page" as any)}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => {
+                  if (driverMode?.onCancel) {
+                    driverMode.onCancel();
+                  } else {
+                    router.push("/PolicyHolder/page" as any);
+                  }
+                }}
+              >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.primaryBtn} onPress={handleNextStep}>
@@ -1590,7 +1636,11 @@ export default function FileNewClaim() {
               style={styles.returnBtn}
               onPress={() => {
                 setShowSuccessModal(false);
-                router.replace("/PolicyHolder/page" as any);
+                if (driverMode?.onSuccess) {
+                  driverMode.onSuccess(generatedClaimNumber);
+                } else {
+                  router.replace("/PolicyHolder/page" as any);
+                }
               }}
             >
               <Ionicons name="home" size={16} color="#ffffff" style={{ marginRight: 6 }} />
@@ -1600,7 +1650,7 @@ export default function FileNewClaim() {
         </View>
       </Modal>
 
-      <PolicyHolderNavbar />
+      {!driverMode && <PolicyHolderNavbar />}
     </View>
   );
 }

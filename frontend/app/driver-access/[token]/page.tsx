@@ -1661,6 +1661,20 @@ export default function ThirdPartyDriverPortalPage() {
       return;
     }
 
+    const totalAccidentPhotos =
+      accidentFront.files.length + accidentRear.files.length + accidentSide.files.length;
+    const totalLicensePhotos =
+      licenseFront.files.length + licenseRear.files.length;
+
+    if (totalAccidentPhotos === 0) {
+      setClaimFormError("Please upload at least one accident damage photo (Front, Rear, or Side) before submitting.");
+      return;
+    }
+    if (totalLicensePhotos === 0) {
+      setClaimFormError("Please upload at least one driving license photo (Front or Rear) before submitting.");
+      return;
+    }
+
     setSubmittingClaim(true);
     try {
       const convertFiles = (files: File[]) => Promise.all(files.map((f) => compressImage(f)));

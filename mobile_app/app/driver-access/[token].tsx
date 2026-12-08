@@ -26,6 +26,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as WebBrowser from "expo-web-browser";
 import { API_BASE_URL } from "../_config";
 import AIChatBot, { openMobileSupportChat, openMobileAIChat } from "../Components/AIChatBot";
+import FileNewClaim from "../PolicyHolder/New_Claim";
 
 const { width: SCREEN_W } = Dimensions.get("window");
 
@@ -759,39 +760,31 @@ export default function MobileDriverPortalScreen() {
         </View>
       )}
 
-      {/* NEW CLAIM TAB: Policyholder New_Claim Signature Header */}
-      {activeTab === "submit" && (
-        <ImageBackground
-          source={require("../../assets/images/newclaim1.webp")}
-          style={styles.headerBackground}
-          imageStyle={styles.headerImageStyle}
-        >
-          <LinearGradient
-            colors={["rgba(13, 42, 58, 0.95)", "rgba(13, 42, 58, 0.82)", "rgba(15, 23, 42, 0.5)"]}
-            style={styles.headerGradient}
-          >
-            <View style={styles.headerTopRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.headerTitle}>New Claim</Text>
-                <Text style={styles.headerSubtitle}>
-                  Report an accident or damage incident for authorized vehicles
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileSupportChat} activeOpacity={0.85}>
-                  <Ionicons name="chatbubble-ellipses" size={17} color="#38bdf8" />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileAIChat} activeOpacity={0.85}>
-                  <MaterialCommunityIcons name="robot" size={18} color="#38bdf8" />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={handleLogout} activeOpacity={0.85}>
-                  <Text style={styles.avatarTextSmall}>{profile?.driverName?.charAt(0).toUpperCase() || "D"}</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </LinearGradient>
-        </ImageBackground>
-      )}
+      {/* NEW CLAIM TAB: Renders exact Policyholder FileNewClaim (100% feature parity) */}
+      {activeTab === "submit" ? (
+        <View style={{ flex: 1 }}>
+          <FileNewClaim
+            driverMode={{
+              sessionToken: sessionToken || "",
+              authorizedVehicles: vehicles.map((v) => ({
+                numberPlate: v.numberPlate,
+                vehicleType: v.vehicleType || "Car",
+                year: v.year || "",
+                company: v.company || "",
+                model: v.model || ""
+              })),
+              initialVehiclePlate: claimPlate || undefined,
+              onCancel: () => setActiveTab("dashboard"),
+              onSuccess: () => {
+                if (sessionToken) {
+                  loadData(sessionToken);
+                }
+                setActiveTab("claims");
+              }
+            }}
+          />
+        </View>
+      ) : null}
 
       {/* LIVE CHAT TAB: Communication Header */}
       {activeTab === "chat" && (
@@ -868,7 +861,8 @@ export default function MobileDriverPortalScreen() {
         </ImageBackground>
       )}
 
-      {/* Main Scroll Content */}
+      {/* Main Scroll Content (hidden during submit tab so FileNewClaim manages its own scroll & header) */}
+      {activeTab !== "submit" && (
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -1203,97 +1197,6 @@ export default function MobileDriverPortalScreen() {
                 </View>
               );
             })}
-          </View>
-        )}
-
-        {/* ========================================================================= */}
-        {/* TAB 3: SUBMIT CLAIM */}
-        {/* ========================================================================= */}
-        {activeTab === "submit" && (
-          <View style={styles.section}>
-            <View style={styles.contentCard}>
-              <Text style={styles.contentCardTitle}>Lodge Accident Claim</Text>
-              <Text style={styles.sectionHeaderSubtitle}>Incident information for branch review</Text>
-
-              <View style={styles.formItem}>
-                <Text style={styles.inputLabel}>Select Operating Vehicle</Text>
-                <View style={styles.plateRowWrap}>
-                  {vehicles.map((v) => (
-                    <TouchableOpacity
-                      key={v.numberPlate}
-                      style={[
-                        styles.plateSelectBtn,
-                        claimPlate === v.numberPlate && styles.plateSelectBtnActive
-                      ]}
-                      onPress={() => setClaimPlate(v.numberPlate)}
-                    >
-                      <Text style={claimPlate === v.numberPlate ? styles.plateSelectTextActive : styles.plateSelectText}>
-                        {formatPlate(v.numberPlate)}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-
-              <View style={styles.formItem}>
-                <Text style={styles.inputLabel}>Incident Date</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={claimDate}
-                  onChangeText={setClaimDate}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor="#94a3b8"
-                />
-              </View>
-
-              <View style={styles.formItem}>
-                <Text style={styles.inputLabel}>Incident Location (City/Road)</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={claimLocation}
-                  onChangeText={setClaimLocation}
-                  placeholder="e.g. Galle Road, Kalutara"
-                  placeholderTextColor="#94a3b8"
-                />
-              </View>
-
-              <View style={styles.formItem}>
-                <Text style={styles.inputLabel}>Incident Description</Text>
-                <TextInput
-                  style={[styles.textInput, { height: 75, textAlignVertical: "top" }]}
-                  multiline
-                  value={claimDesc}
-                  onChangeText={setClaimDesc}
-                  placeholder="Describe how the accident occurred..."
-                  placeholderTextColor="#94a3b8"
-                />
-              </View>
-
-              <View style={styles.formItem}>
-                <Text style={styles.inputLabel}>Damage Photograph</Text>
-                <TouchableOpacity style={styles.uploadBox} onPress={handlePickPhoto}>
-                  <Ionicons name="camera-outline" size={22} color="#0284c7" />
-                  <Text style={styles.uploadBoxText}>
-                    {accidentPhotoBase64 ? "Photo Attached (Tap to change)" : "Attach Photo from Gallery"}
-                  </Text>
-                </TouchableOpacity>
-                {accidentPhotoBase64 ? (
-                  <Image source={{ uri: accidentPhotoBase64 }} style={styles.photoPreview} />
-                ) : null}
-              </View>
-
-              <TouchableOpacity
-                style={styles.btnPrimary}
-                onPress={handleSubmitClaim}
-                disabled={submittingClaim}
-              >
-                {submittingClaim ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.btnPrimaryText}>Submit Claim to Branch</Text>
-                )}
-              </TouchableOpacity>
-            </View>
           </View>
         )}
 
@@ -1748,6 +1651,7 @@ export default function MobileDriverPortalScreen() {
           </View>
         )}
       </ScrollView>
+      )}
 
       {/* ── FLOATING BOTTOM NAVBAR (PolicyHolder Navbar Parity) ── */}
       <View style={styles.bottomNavContainer}>
