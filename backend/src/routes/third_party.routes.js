@@ -2152,66 +2152,124 @@ router.get("/authorization-certificate/:identifier", async (req, res) => {
 
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(passData.passUrl)}`;
 
+    const formattedValidUntil = (() => {
+      if (!passData.expiryDate) return "Ongoing (Annual Policy)";
+      const d = new Date(passData.expiryDate);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString("en-LK", { year: "numeric", month: "short", day: "numeric" });
+      }
+      return String(passData.expiryDate);
+    })();
+    const formattedValidFrom = (() => {
+      const d = new Date(passData.issuedDate);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString("en-LK", { year: "numeric", month: "short", day: "numeric" });
+      }
+      return "On File";
+    })();
+
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
   <title>Sanasa Insurance - Certificate of Authorized Driver - ${passData.reference}</title>
   <style>
-    @page { size: A4 portrait; margin: 15mm; }
+    @page { size: A4 portrait; margin: 12mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Helvetica, Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px; line-height: 1.4; }
-    .page-container { max-width: 800px; margin: 0 auto; background: #ffffff; border: 2px solid #185a37; border-radius: 12px; padding: 35px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); position: relative; }
-    .header-table { width: 100%; border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; margin-bottom: 25px; }
-    .company-title { font-size: 24px; font-weight: 800; color: #185a37; letter-spacing: -0.5px; }
-    .company-sub { font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
-    .doc-badge { display: inline-block; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: 10px; font-weight: 700; padding: 4px 10px; rounded: 20px; border-radius: 20px; }
-    .cert-title { text-align: center; margin: 20px 0 5px 0; }
-    .cert-title h1 { font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px; text-transform: uppercase; }
-    .cert-title p { font-size: 12px; color: #64748b; font-weight: 500; }
-    .status-pill { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; background: #185a37; color: #ffffff; margin-top: 6px; }
-    .section-grid { display: flex; gap: 20px; margin: 25px 0; }
-    .info-card { flex: 1; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; background: #f8fafc; }
-    .card-label { font-size: 10px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
-    .card-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
-    .card-row .lbl { color: #64748b; font-weight: 500; }
-    .card-row .val { color: #0f172a; font-weight: 700; text-align: right; }
-    .vehicles-table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 12px; }
-    .vehicles-table th { background: #185a37; color: #ffffff; padding: 10px 12px; font-weight: 700; text-align: left; font-size: 11px; text-transform: uppercase; }
-    .vehicles-table td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; font-weight: 600; color: #1e293b; }
+    body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; color: #1e293b; background: #f1f5f9; padding: 16px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+    .page-container { max-width: 800px; margin: 0 auto; background: #ffffff; border: 2px solid #185a37; border-radius: 14px; padding: 32px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); position: relative; overflow: hidden; }
+
+    /* Responsive Header */
+    .header-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid #e2e8f0; padding-bottom: 18px; margin-bottom: 22px; }
+    .header-brand { flex: 1; min-width: 0; }
+    .header-meta { text-align: right; flex-shrink: 0; }
+    .company-title { font-size: 22px; font-weight: 800; color: #185a37; letter-spacing: -0.4px; line-height: 1.2; }
+    .company-sub { font-size: 10.5px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; margin-top: 3px; }
+    .company-addr { font-size: 10px; color: #475569; margin-top: 4px; }
+    .doc-badge { display: inline-block; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: 10px; font-weight: 800; padding: 4px 10px; border-radius: 20px; white-space: nowrap; }
+    .cert-no { font-size: 10.5px; color: #64748b; margin-top: 6px; font-weight: 700; word-break: break-all; }
+
+    /* Title & Status */
+    .cert-title { text-align: center; margin: 16px 0 6px 0; }
+    .cert-title h1 { font-size: 19px; font-weight: 800; color: #0f172a; letter-spacing: 0.4px; text-transform: uppercase; line-height: 1.3; }
+    .cert-title p { font-size: 11.5px; color: #64748b; font-weight: 500; margin-top: 4px; }
+    .status-pill { display: inline-block; padding: 5px 14px; border-radius: 20px; font-size: 11px; font-weight: 800; background: #185a37; color: #ffffff; margin-top: 10px; letter-spacing: 0.4px; }
+
+    /* Owner & Driver Cards */
+    .section-grid { display: flex; gap: 16px; margin: 22px 0; }
+    .info-card { flex: 1; min-width: 0; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; background: #f8fafc; }
+    .card-label { font-size: 10px; font-weight: 800; color: #185a37; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+    .card-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; margin-bottom: 7px; }
+    .card-row:last-child { margin-bottom: 0; }
+    .card-row .lbl { color: #64748b; font-weight: 600; flex-shrink: 0; }
+    .card-row .val { color: #0f172a; font-weight: 700; text-align: right; word-break: break-word; }
+
+    /* Vehicles Table (scrollable wrapper for narrow phones) */
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; border: 1px solid #e2e8f0; margin: 10px 0 18px 0; }
+    .vehicles-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 460px; }
+    .vehicles-table th { background: #185a37; color: #ffffff; padding: 10px 12px; font-weight: 700; text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.4px; }
+    .vehicles-table td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; font-weight: 600; color: #1e293b; vertical-align: middle; }
+    .vehicles-table tr:last-child td { border-bottom: none; }
     .vehicles-table tr:nth-child(even) { background: #f8fafc; }
-    .plate-badge { font-family: monospace; font-size: 13px; font-weight: 800; background: #0f172a; color: #ffffff; padding: 2px 8px; border-radius: 4px; display: inline-block; }
-    .legal-box { border-left: 3px solid #185a37; background: #f0fdf4; padding: 12px 16px; margin: 20px 0; font-size: 11px; color: #166534; line-height: 1.5; }
-    .footer-grid { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0; }
-    .qr-block { text-align: center; }
-    .qr-block img { width: 110px; height: 110px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px; background: #fff; }
-    .qr-block p { font-size: 10px; color: #64748b; font-weight: 600; margin-top: 4px; }
-    .stamp-block { text-align: right; }
-    .stamp-seal { display: inline-block; border: 2px dashed #185a37; color: #185a37; padding: 8px 16px; border-radius: 8px; font-size: 11px; font-weight: 800; text-transform: uppercase; }
-    .btn-print { display: block; margin: 20px auto; padding: 10px 24px; font-size: 13px; font-weight: 700; background: #185a37; color: #ffffff; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 12px rgba(24,90,55,0.25); }
+    .plate-badge { font-family: monospace; font-size: 12.5px; font-weight: 800; background: #0f172a; color: #ffffff; padding: 3px 8px; border-radius: 5px; display: inline-block; white-space: nowrap; }
+
+    /* Legal Box */
+    .legal-box { border-left: 4px solid #185a37; background: #f0fdf4; padding: 12px 15px; margin: 18px 0; border-radius: 0 8px 8px 0; font-size: 11px; color: #166534; line-height: 1.55; }
+
+    /* Footer: QR + Metadata + Stamp */
+    .footer-grid { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-top: 24px; padding-top: 20px; border-top: 1px solid #e2e8f0; }
+    .qr-block { text-align: center; flex-shrink: 0; }
+    .qr-block img { width: 112px; height: 112px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 5px; background: #fff; display: block; margin: 0 auto; }
+    .qr-block p { font-size: 10px; color: #64748b; font-weight: 600; margin-top: 5px; }
+    .meta-block { flex: 1; font-size: 11px; color: #475569; line-height: 1.75; min-width: 0; }
+    .meta-block div { word-break: break-word; }
+    .stamp-block { text-align: right; flex-shrink: 0; }
+    .stamp-seal { display: inline-block; border: 2px dashed #185a37; color: #185a37; padding: 8px 14px; border-radius: 8px; font-size: 10.5px; font-weight: 800; text-transform: uppercase; text-align: center; }
+    .stamp-note { font-size: 9.5px; color: #94a3b8; margin-top: 5px; }
+
+    /* Print / Save PDF Button */
+    .btn-print { display: block; width: 100%; max-width: 340px; margin: 18px auto 8px auto; padding: 13px 22px; font-size: 13.5px; font-weight: 800; background: #185a37; color: #ffffff; border: none; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 12px rgba(24,90,55,0.25); }
+
+    /* Mobile Responsive Layout (< 640px) */
+    @media screen and (max-width: 640px) {
+      body { padding: 10px; }
+      .page-container { padding: 18px 16px; border-radius: 12px; }
+      .header-bar { flex-direction: column; align-items: flex-start; gap: 10px; padding-bottom: 14px; margin-bottom: 16px; }
+      .header-meta { text-align: left; width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding-top: 8px; border-top: 1px dashed #e2e8f0; }
+      .cert-no { margin-top: 0; }
+      .company-title { font-size: 18px; }
+      .cert-title h1 { font-size: 16px; }
+      .section-grid { flex-direction: column; gap: 12px; margin: 16px 0; }
+      .info-card { padding: 14px; }
+      .card-row { font-size: 12px; }
+      .footer-grid { flex-direction: column; align-items: center; text-align: center; gap: 16px; margin-top: 20px; padding-top: 18px; }
+      .meta-block { width: 100%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; text-align: left; }
+      .stamp-block { text-align: center; width: 100%; }
+    }
+
     @media print {
       body { background: #ffffff; padding: 0; }
-      .page-container { border: none; box-shadow: none; padding: 0; }
+      .page-container { border: 1.5px solid #185a37; box-shadow: none; padding: 22px; max-width: 100%; }
+      .table-wrap { overflow: visible; }
+      .vehicles-table { min-width: 0; }
       .btn-print { display: none; }
     }
   </style>
 </head>
 <body>
   <div class="page-container">
-    <table class="header-table">
-      <tr>
-        <td style="vertical-align: middle;">
-          <div class="company-title">SANASA GENERAL INSURANCE PLC</div>
-          <div class="company-sub">Reg. No: PQ 1234 • Registered Insurer Under Insurance Regulatory Commission of Sri Lanka (IRCSL)</div>
-          <div style="font-size: 10px; color: #475569; margin-top: 2px;">Head Office: No. 340, T.B. Jayah Mawatha, Colombo 10, Sri Lanka • 24/7 Hotline: +94 112 003 000</div>
-        </td>
-        <td style="text-align: right; vertical-align: middle;">
-          <div class="doc-badge">OFFICIAL AUTHORIZATION PASS</div>
-          <div style="font-size: 10px; color: #64748b; margin-top: 4px; font-weight: bold;">Cert No: ${passData.certNumber}</div>
-        </td>
-      </tr>
-    </table>
+    <div class="header-bar">
+      <div class="header-brand">
+        <div class="company-title">SANASA GENERAL INSURANCE PLC</div>
+        <div class="company-sub">Reg. No: PQ 1234 • Registered Insurer Under IRCSL (Sri Lanka)</div>
+        <div class="company-addr">Head Office: No. 340, T.B. Jayah Mawatha, Colombo 10 • 24/7 Hotline: +94 112 003 000</div>
+      </div>
+      <div class="header-meta">
+        <div class="doc-badge">OFFICIAL AUTHORIZATION PASS</div>
+        <div class="cert-no">Cert No: ${passData.certNumber}</div>
+      </div>
+    </div>
 
     <div class="cert-title">
       <h1>Certificate of Authorized Motor Driver</h1>
@@ -2235,40 +2293,42 @@ router.get("/authorization-certificate/:identifier", async (req, res) => {
         <div class="card-row"><span class="lbl">Driver Name:</span><span class="val">${passData.driverName}</span></div>
         <div class="card-row"><span class="lbl">NIC Number:</span><span class="val">${passData.driverNic}</span></div>
         <div class="card-row"><span class="lbl">Contact Phone:</span><span class="val">${passData.driverPhone}</span></div>
-        <div class="card-row"><span class="lbl">Driver Classification:</span><span class="val">${passData.driverType}</span></div>
+        <div class="card-row"><span class="lbl">Classification:</span><span class="val">${passData.driverType}</span></div>
       </div>
     </div>
 
     <!-- Vehicles Table -->
-    <div style="margin-top: 15px;">
-      <div style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 6px;">
+    <div style="margin-top: 14px;">
+      <div style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px;">
         Permitted Insured Vehicle(s) Covered Under This Pass
       </div>
-      <table class="vehicles-table">
-        <thead>
-          <tr>
-            <th>Registration No (Plate)</th>
-            <th>Vehicle Category</th>
-            <th>Make / Model</th>
-            <th>Policy Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${(passData.vehicles || []).map((v) => `
+      <div class="table-wrap">
+        <table class="vehicles-table">
+          <thead>
             <tr>
-              <td><span class="plate-badge">${v.numberPlate}</span></td>
-              <td>${v.vehicleType || "Motor Car"}</td>
-              <td>${v.model || "Approved Insured Vehicle"}</td>
-              <td style="color: #185a37; font-weight: bold;">Comprehensive Coverage Active</td>
+              <th>Plate No.</th>
+              <th>Category</th>
+              <th>Make / Model</th>
+              <th>Policy Status</th>
             </tr>
-          `).join("")}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            ${(passData.vehicles || []).map((v) => `
+              <tr>
+                <td><span class="plate-badge">${v.numberPlate}</span></td>
+                <td>${v.vehicleType || "Motor Car"}</td>
+                <td>${v.model || "Approved Insured Vehicle"}</td>
+                <td style="color: #185a37; font-weight: 700;">Comprehensive Active</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <div class="legal-box">
-      <strong>OFFICIAL DECLARATION FOR SRI LANKA TRAFFIC POLICE & REPAIR GARAGES:</strong><br/>
-      This certifies that the named driver has been duly vetted and designated by the registered policyholder to operate the vehicle(s) listed above under full policy cover. In case of an accident or roadway inquiry, this pass authorizes the driver to interact with attending surveyors and lodge insurance claims on behalf of the vehicle owner.
+      <strong>OFFICIAL DECLARATION FOR SRI LANKA TRAFFIC POLICE &amp; REPAIR GARAGES:</strong><br/>
+      This certifies that the named driver has been duly vetted and designated by the registered policyholder to operate the vehicle(s) listed above under full policy cover. In case of an accident or roadway inquiry, this pass authorizes the driver to interact with attending surveyors and submit insurance claims on behalf of the vehicle owner.
     </div>
 
     <div class="footer-grid">
@@ -2277,16 +2337,16 @@ router.get("/authorization-certificate/:identifier", async (req, res) => {
         <p>Scan to verify live security pass</p>
       </div>
 
-      <div style="font-size: 10px; color: #64748b; line-height: 1.6; max-width: 320px;">
+      <div class="meta-block">
         <div><strong>Digital Pass Ref:</strong> ${passData.reference}</div>
-        <div><strong>Valid From:</strong> ${new Date(passData.issuedDate).toLocaleDateString("en-LK")}</div>
-        <div><strong>Valid Until:</strong> ${passData.expiryDate}</div>
+        <div><strong>Valid From:</strong> ${formattedValidFrom}</div>
+        <div><strong>Valid Until:</strong> ${formattedValidUntil}</div>
         <div><strong>Security Hash:</strong> ${passData.tokenHashShort}</div>
       </div>
 
       <div class="stamp-block">
-        <div class="stamp-seal">SANASA LIFE & GENERAL<br/>VERIFIED & ENDORSED</div>
-        <div style="font-size: 9px; color: #94a3b8; margin-top: 4px;">Digitally signed by Sanasa General Insurance PLC</div>
+        <div class="stamp-seal">SANASA LIFE &amp; GENERAL<br/>VERIFIED &amp; ENDORSED</div>
+        <div class="stamp-note">Digitally signed by Sanasa General Insurance PLC</div>
       </div>
     </div>
   </div>
