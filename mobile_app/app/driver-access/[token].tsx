@@ -489,7 +489,7 @@ export default function MobileDriverPortalScreen() {
         throw new Error(data.error || "Failed to submit claim.");
       }
 
-      Alert.alert("Claim Lodged", `Claim Reference: ${data.claimNumber}\nAssigned to ${profile?.branch || "regional"} branch queue.`);
+      Alert.alert("Claim Submitted", `Claim Reference: ${data.claimNumber}\nAssigned to ${profile?.branch || "regional"} branch queue.`);
       setClaimDesc("");
       setClaimLocation("");
       setAccidentPhotoBase64("");
@@ -1188,7 +1188,7 @@ export default function MobileDriverPortalScreen() {
                     }}
                   >
                     <Ionicons name="camera-outline" size={16} color="#ffffff" />
-                    <Text style={styles.cardBtnText}>Lodge Claim for This Vehicle</Text>
+                    <Text style={styles.cardBtnText}>File New Claim for This Vehicle</Text>
                   </TouchableOpacity>
                 </View>
               );

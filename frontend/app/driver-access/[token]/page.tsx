@@ -1732,7 +1732,7 @@ export default function ThirdPartyDriverPortalPage() {
 
       setSubmittedClaimNumber(data.claimNumber);
       setShowSuccessModal(true);
-      triggerToast(`Claim ${data.claimNumber} successfully lodged!`);
+      triggerToast(`Claim ${data.claimNumber} successfully submitted!`);
       refreshClaims();
     } catch (err: any) {
       setClaimFormError(err.message || "An unexpected error occurred while submitting claim.");
@@ -3336,7 +3336,7 @@ export default function ThirdPartyDriverPortalPage() {
                         className="w-full py-2.5 bg-[#ff9800] hover:bg-[#ff8f00] text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-2 border-none cursor-pointer shadow-sm active:scale-95"
                       >
                         <HugeiconsIcon icon={Camera01Icon} className="w-4 h-4 text-white" />
-                        <span>Lodge Claim for This Vehicle</span>
+                        <span>File New Claim for This Vehicle</span>
                       </button>
                     </div>
                   </div>
@@ -4100,7 +4100,7 @@ export default function ThirdPartyDriverPortalPage() {
           <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80">
               <div>
-                <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Your Lodged Claims</h2>
+                <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Your Claims</h2>
                 <p className="text-xs text-slate-500 mt-1">
                   Track inspection stages and review documents submitted for authorized vehicles
                 </p>
@@ -4118,7 +4118,7 @@ export default function ThirdPartyDriverPortalPage() {
                   onClick={() => setActiveTab("new_claim")}
                   className="px-4 py-2 bg-[#ff9800] hover:bg-[#ff8f00] text-white text-xs font-bold rounded-xl cursor-pointer border-none shadow-sm"
                 >
-                  + Lodge Claim
+                  + New Claim
                 </button>
               </div>
             </div>
@@ -4128,7 +4128,7 @@ export default function ThirdPartyDriverPortalPage() {
                 <div className="w-12 h-12 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-center mx-auto mb-3 text-slate-400">
                   <HugeiconsIcon icon={Clock01Icon} className="w-6 h-6" />
                 </div>
-                <h3 className="font-bold text-slate-900 text-sm mb-1">No Claims Lodged</h3>
+                <h3 className="font-bold text-slate-900 text-sm mb-1">No Claims Yet</h3>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto mb-4">
                   You haven't submitted any accident claims for your authorized vehicles yet.
                 </p>
@@ -4136,7 +4136,7 @@ export default function ThirdPartyDriverPortalPage() {
                   onClick={() => setActiveTab("new_claim")}
                   className="px-5 py-2.5 bg-[#0d2a3a] text-white text-xs font-semibold rounded-xl border-none cursor-pointer shadow-sm"
                 >
-                  Lodge First Claim
+                  File First Claim
                 </button>
               </div>
             ) : (
@@ -4391,7 +4391,7 @@ export default function ThirdPartyDriverPortalPage() {
                                 }}
                                 className="py-2.5 px-4 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 font-semibold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
                               >
-                                <span>Lodge Claim</span>
+                                <span>New Claim</span>
                               </button>
                             </div>
                           </div>
@@ -4526,7 +4526,7 @@ export default function ThirdPartyDriverPortalPage() {
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-slate-400 mt-0.5">
-                                    {claim.damageType} • Lodged: {formatDate(claim.createdAt)}
+                                    {claim.damageType} • Submitted: {formatDate(claim.createdAt)}
                                   </p>
                                 </div>
                               </div>
@@ -4992,7 +4992,7 @@ export default function ThirdPartyDriverPortalPage() {
                 <div>
                   <h3 className="font-mono font-bold text-slate-900 text-sm">{selectedClaim.claimNumber}</h3>
                   <p className="text-[11px] text-slate-400">
-                    Lodged: {new Date(selectedClaim.createdAt).toLocaleDateString()}
+                    Submitted: {new Date(selectedClaim.createdAt).toLocaleDateString()}
                   </p>
                 </div>
               </div>
