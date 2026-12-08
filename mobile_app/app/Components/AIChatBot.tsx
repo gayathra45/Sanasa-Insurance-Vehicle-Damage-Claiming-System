@@ -8,6 +8,7 @@ import {
   TextInput,
   ScrollView,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ActivityIndicator,
   Animated,
@@ -271,6 +272,26 @@ export default function AIChatBot({
   const scrollViewRef = useRef<any>(null);
   const supportScrollRef = useRef<any>(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  // Track Android soft keyboard height so the AI chat input bar stays visible above the keyboard
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // Register instance in activeInstances on mount
   useEffect(() => {
@@ -785,10 +806,18 @@ export default function AIChatBot({
             <View style={styles.backdropDismiss} />
           </TouchableWithoutFeedback>
 
-          {/* Elevated Popup Card Sheet */}
+          {/* Elevated Popup Card Sheet (dynamically lifts above Android & iOS keyboard) */}
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : undefined}
-            style={styles.popupSheet}
+            style={[
+              styles.popupSheet,
+              Platform.OS === "android" && keyboardHeight > 0
+                ? {
+                    height: Math.max(300, SCREEN_H - keyboardHeight - 44),
+                    marginBottom: keyboardHeight,
+                  }
+                : null,
+            ]}
           >
             {/* Top Drag Handle Notch */}
             <View style={styles.notchContainer}>
