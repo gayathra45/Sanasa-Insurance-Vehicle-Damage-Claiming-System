@@ -6,6 +6,7 @@ import OfficeStaffNavbar from "@/app/Components/Office_Staff/Navbar";
 import UserAvatarDropdown from "@/app/Components/UserAvatarDropdown";
 import SimpleLoader from "@/app/Components/SimpleLoader";
 import { API_URL } from "@/app/config";
+import { downloadReportExcel, downloadReportPDF } from "@/app/utils/reportExport";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Menu01Icon,
@@ -780,30 +781,30 @@ export default function OfficeStaffReports() {
       .sort((a, b) => b.count - a.count);
   }, [policyHolders, renewals]);
 
-  // Comprehensive CSV Export Handler
+  // Comprehensive CSV Export Handler (Blob + UTF-8 BOM so '#' characters & large sheets never truncate)
   const handleExportCSV = () => {
-    let csvContent = "data:text/csv;charset=utf-8,";
+    let csvContent = "";
     const branchName = branch || "Galle";
 
     if (activeReportType === "claims" || activeReportType === "financial") {
-      csvContent += "Claim Number,Policy Holder,NIC,Vehicle Number,Damage Type,Claim Amount (LKR),Status,Assigned Agent,Bank Name,Bank Account,Turnaround (Days),Date Filed\n";
+      csvContent += "Claim Number,Policy Holder,NIC,Vehicle Number,Damage Type,Claim Amount (LKR),Status,Assigned Agent,Bank Name,Bank Account,Turnaround (Days),Date Filed\r\n";
       filteredClaims.forEach((c) => {
         const bankInfo = c.policyHolderBankDetails || { bankName: c.bankName, accountNumber: c.bankAccount };
         const row = [
-          `"${c.claimNumber}"`,
-          `"${c.policyHolderName || "Client"}"`,
-          `"${c.userNic || "-"}"`,
-          `"${c.vehicleNumber || "-"}"`,
-          `"${c.damageType || "Accident"}"`,
+          `"${String(c.claimNumber || "-").replace(/"/g, '""')}"`,
+          `"${String(c.policyHolderName || "Client").replace(/"/g, '""')}"`,
+          `"${String(c.userNic || "-").replace(/"/g, '""')}"`,
+          `"${String(c.vehicleNumber || (c as any).vehiclePlate || "-").replace(/"/g, '""')}"`,
+          `"${String(c.damageType || "Accident").replace(/"/g, '""')}"`,
           `"${c.amount || 0}"`,
-          `"${c.status || "Pending"}"`,
-          `"${c.assignedAgent || "Unassigned"}"`,
-          `"${bankInfo.bankName || "-"}"`,
-          `"${bankInfo.accountNumber || "-"}"`,
+          `"${String(c.status || "Pending").replace(/"/g, '""')}"`,
+          `"${String(c.assignedAgent || "Unassigned").replace(/"/g, '""')}"`,
+          `"${String(bankInfo.bankName || "-").replace(/"/g, '""')}"`,
+          `"${String(bankInfo.accountNumber || "-").replace(/"/g, '""')}"`,
           `"${calculateTAT(c.createdAt, c.updatedAt)}"`,
           `"${c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-GB") : "-"}"`
         ];
-        csvContent += row.join(",") + "\n";
+        csvContent += row.join(",") + "\r\n";
       });
     } else if (activeReportType === "policyholders") {
       csvContent += "Reference No,Full Name,NIC,Mobile,Email,City,Vehicles Count,Primary Vehicle Number,Primary Policy No,Status,Registered Date\n";
@@ -885,13 +886,15 @@ export default function OfficeStaffReports() {
       });
     }
 
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+    const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", blobUrl);
     link.setAttribute("download", `Sanasa_${branchName}_${activeReportType}_Detailed_Report_${new Date().toISOString().split("T")[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
 
     setPopup({
       show: true,
@@ -955,9 +958,191 @@ export default function OfficeStaffReports() {
     }
   }, [claims, policyHolders, renewals, agents, thirdPartyRequests, exportDomain, exportTimeRange, exportCustomStart, exportCustomEnd, exportStatus]);
 
-  // Download filtered CSV from the modal
+  // Build structured dataset for Branch Excel (.xlsx) & PDF (.pdf) exports
+  const buildBranchExportDataset = () => {
+    const branchName = branch || "Galle";
+    const rangeLabel = exportTimeRange === "custom" && exportCustomStart && exportCustomEnd
+      ? `${exportCustomStart}_to_${exportCustomEnd}`
+      : exportTimeRange;
+    const dateStamp = new Date().toISOString().split("T")[0];
+    const metaLines = [
+      `Branch: ${branchName} Branch  |  Domain: ${exportDomain.toUpperCase()}  |  Window: ${rangeLabel.replace("_", " ").toUpperCase()}`,
+      `Status Filter: ${exportStatus.toUpperCase()}  |  Matching Records: ${modalFilteredData.count}`
+    ];
+
+    if (exportDomain === "claims") {
+      return {
+        title: `Sanasa ${branchName} Branch — Claims Audit Report`,
+        sheetName: "Branch Claims",
+        filenameBase: `Sanasa_${branchName}_Claims_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Claim Number", "Policyholder Name", "NIC", "Vehicle Number", "Damage Type", "Claim Amount (LKR)", "Status", "Assigned Agent", "Incident Date", "Turnaround (Days)"],
+        rows: modalFilteredData.list.map((c: any) => [
+          c.claimNumber || "-",
+          c.policyHolderName || "Client",
+          c.userNic || "-",
+          c.vehicleNumber || c.vehiclePlate || "-",
+          c.damageType || "Accident",
+          Number(c.amount) || 0,
+          c.status || "Pending",
+          c.assignedAgent || "Unassigned",
+          c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-GB") : "-",
+          calculateTAT(c.createdAt, c.updatedAt)
+        ])
+      };
+    }
+
+    if (exportDomain === "financial") {
+      return {
+        title: `Sanasa ${branchName} Branch — Financial Disbursement Report`,
+        sheetName: "Financial Audit",
+        filenameBase: `Sanasa_${branchName}_Financial_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Claim Number", "Policyholder", "Vehicle Number", "Claim Amount (LKR)", "Status", "Bank Name", "Bank Account", "Date Filed"],
+        rows: modalFilteredData.list.map((c: any) => {
+          const bankInfo = c.policyHolderBankDetails || { bankName: c.bankName, accountNumber: c.bankAccount };
+          return [
+            c.claimNumber || "-",
+            c.policyHolderName || "Client",
+            c.vehicleNumber || c.vehiclePlate || "-",
+            Number(c.amount) || 0,
+            c.status || "Pending",
+            bankInfo.bankName || "-",
+            bankInfo.accountNumber || "-",
+            c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-GB") : "-"
+          ];
+        })
+      };
+    }
+
+    if (exportDomain === "policyholders") {
+      return {
+        title: `Sanasa ${branchName} Branch — Policyholders Directory Report`,
+        sheetName: "Policyholders",
+        filenameBase: `Sanasa_${branchName}_Policyholders_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Reference No", "Full Name", "NIC", "Mobile", "Email", "City", "Vehicles", "Primary Plate", "Status", "Registered Date"],
+        rows: modalFilteredData.list.map((h: any) => {
+          const primaryVeh = h.vehicles && h.vehicles.length > 0 ? h.vehicles[0] : null;
+          return [
+            h.referenceNumber || "SAN-PH",
+            `${h.firstName || ""} ${h.lastName || ""}`.trim() || "-",
+            h.nic || "-",
+            h.mobile || "-",
+            h.email || "-",
+            h.city || "-",
+            h.vehicles?.length || 0,
+            primaryVeh ? primaryVeh.numberPlate : "-",
+            h.status || "Approved",
+            h.createdAt ? new Date(h.createdAt).toLocaleDateString("en-GB") : "-"
+          ];
+        })
+      };
+    }
+
+    if (exportDomain === "renewals") {
+      return {
+        title: `Sanasa ${branchName} Branch — Policy Renewals Report`,
+        sheetName: "Policy Renewals",
+        filenameBase: `Sanasa_${branchName}_Renewals_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Vehicle Plate", "Make & Model", "Policy Number", "Policyholder", "NIC", "Mobile", "Expiry Date", "Days Left", "Renewal Status", "Quote Total (LKR)"],
+        rows: modalFilteredData.list.map((r: any) => [
+          r.vehicle?.numberPlate || "-",
+          `${r.vehicle?.company || ""} ${r.vehicle?.model || ""}`.trim() || "-",
+          r.vehicle?.policyNumber || "-",
+          r.owner?.name || "-",
+          r.owner?.nic || "-",
+          r.owner?.mobile || "-",
+          r.vehicle?.calculatedExpiryDate || r.vehicle?.policyExpiryDate || "-",
+          r.vehicle?.daysRemaining ?? "-",
+          r.isPaid ? "Paid" : (r.renewalQuote?.status || "Pending"),
+          Number(r.renewalQuote?.calculation?.finalAnnualTotal || r.renewalQuote?.calculation?.totalRenewalAmount) || 0
+        ])
+      };
+    }
+
+    if (exportDomain === "thirdparty") {
+      return {
+        title: `Sanasa ${branchName} Branch — Third-Party Drivers Report`,
+        sheetName: "Third-Party Drivers",
+        filenameBase: `Sanasa_${branchName}_ThirdParty_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Reference ID", "Driver Name", "Driver NIC", "Driver Phone", "Policyholder", "Policyholder NIC", "Authorized Plates", "Fee (LKR)", "Payment", "Status", "Created Date"],
+        rows: modalFilteredData.list.map((t: any) => [
+          t.requestReference || "-",
+          t.driverDetails?.fullName || "-",
+          t.driverDetails?.nicNumber || "-",
+          t.driverDetails?.phoneNumber || "-",
+          t.policyHolderName || "-",
+          t.policyHolderNic || "-",
+          (t.selectedVehicles || []).map((v: any) => v.numberPlate).join("; ") || "-",
+          t.fee || 300,
+          t.payment?.status || "Pending Payment",
+          t.status || "Pending Branch Approval",
+          t.createdAt ? new Date(t.createdAt).toLocaleDateString("en-GB") : "-"
+        ])
+      };
+    }
+
+    return {
+      title: `Sanasa ${branchName} Branch — Field Agents Roster`,
+      sheetName: "Field Agents",
+      filenameBase: `Sanasa_${branchName}_Agents_${rangeLabel}_${dateStamp}`,
+      metaLines,
+      headers: ["Agent Code", "Full Name", "Email", "Phone", "Branch", "Status", "Joined Date"],
+      rows: modalFilteredData.list.map((a: any, idx: number) => [
+        `SAN-AGT-${100 + idx}`,
+        a.name || "-",
+        a.email || "-",
+        a.phone || "-",
+        `${a.branch || branchName} Branch`,
+        a.status || "Active",
+        a.createdAt ? new Date(a.createdAt).toLocaleDateString("en-GB") : "-"
+      ])
+    };
+  };
+
+  // Download real Excel (.xlsx) workbook from the modal
   const handleDownloadFilteredCSVModal = () => {
-    let csvContent = "data:text/csv;charset=utf-8,";
+    const dataset = buildBranchExportDataset();
+    downloadReportExcel({
+      filename: `${dataset.filenameBase}.xlsx`,
+      sheetName: dataset.sheetName,
+      headers: dataset.headers,
+      rows: dataset.rows
+    });
+    setShowFilteredReportModal(false);
+    setPopup({
+      show: true,
+      title: "Excel Report Downloaded",
+      message: `Exported ${dataset.rows.length} records for ${branch || "Galle"} Branch as a formatted Excel (.xlsx) workbook.`,
+      type: "success"
+    });
+  };
+
+  // Download real PDF (.pdf) report from the modal
+  const handleDownloadFilteredPDFModal = () => {
+    const dataset = buildBranchExportDataset();
+    downloadReportPDF({
+      filename: `${dataset.filenameBase}.pdf`,
+      title: dataset.title,
+      metaLines: dataset.metaLines,
+      headers: dataset.headers,
+      rows: dataset.rows
+    });
+    setShowFilteredReportModal(false);
+    setPopup({
+      show: true,
+      title: "PDF Report Downloaded",
+      message: `Exported ${dataset.rows.length} records for ${branch || "Galle"} Branch as an official PDF report.`,
+      type: "success"
+    });
+  };
+
+  // Legacy placeholder kept unused for reference:
+  const _unusedOldCsvModal = () => {
+    let csvContent = "";
     const branchName = branch || "Galle";
     const rangeLabel = exportTimeRange === "custom" && exportCustomStart && exportCustomEnd
       ? `${exportCustomStart}_to_${exportCustomEnd}`
@@ -1077,13 +1262,15 @@ export default function OfficeStaffReports() {
       });
     }
 
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+    const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", blobUrl);
     link.setAttribute("download", `Sanasa_${branchName}_Filtered_${exportDomain}_${rangeLabel}_${new Date().toISOString().split("T")[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
 
     setShowFilteredReportModal(false);
     setPopup({
@@ -5077,21 +5264,21 @@ export default function OfficeStaffReports() {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={handlePrintFilteredDossierModal}
+                  onClick={handleDownloadFilteredPDFModal}
                   disabled={modalFilteredData.count === 0}
                   className="px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <HugeiconsIcon icon={File01Icon} className="w-4 h-4 text-slate-600" strokeWidth={2} />
-                  <span>Print Audit Dossier</span>
+                  <HugeiconsIcon icon={File01Icon} className="w-4 h-4 text-rose-600" strokeWidth={2} />
+                  <span>Download PDF</span>
                 </button>
 
                 <button
                   onClick={handleDownloadFilteredCSVModal}
                   disabled={modalFilteredData.count === 0}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-[#000080] hover:bg-[#102A43] rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-95 border-none disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-95 border-none disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <HugeiconsIcon icon={Download01Icon} className="w-4 h-4 text-white" strokeWidth={2} />
-                  <span>Download Filtered CSV</span>
+                  <span>Download Excel</span>
                 </button>
               </div>
             </div>

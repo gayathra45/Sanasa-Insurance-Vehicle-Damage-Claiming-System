@@ -3174,22 +3174,31 @@ router.get("/comprehensive-analytics", async (req, res) => {
       provinceDistribution: provinceArray,
       agentPerformance: agentPerformanceList,
       recentLogins,
-      claims: claims.map(c => ({
-        _id: c._id,
-        claimNumber: c.claimNumber,
-        policyHolderName: c.policyHolderName,
-        userNic: c.userNic,
-        vehicleNumber: c.vehicleNumber,
-        damageType: c.damageType,
-        amount: c.amount,
-        status: c.status,
-        branch: c.branch,
-        assignedAgent: c.assignedAgent,
-        bankName: c.bankName,
-        bankAccount: c.bankAccount,
-        createdAt: c.createdAt,
-        updatedAt: c.updatedAt
-      }))
+      claims: claims.map(c => {
+        const owner = allUsers.find(
+          u => u.nic && c.userNic && u.nic.toUpperCase().trim() === c.userNic.toUpperCase().trim()
+        );
+        const ownerName = owner
+          ? `${owner.firstName || ""} ${owner.lastName || ""}`.trim()
+          : (c.policyHolderName || "Policyholder");
+        return {
+          _id: c._id,
+          claimNumber: c.claimNumber,
+          policyHolderName: ownerName || "Policyholder",
+          userNic: c.userNic || "",
+          vehicleNumber: c.vehiclePlate || c.vehicleNumber || "-",
+          vehiclePlate: c.vehiclePlate || c.vehicleNumber || "-",
+          damageType: c.damageType || "Accident",
+          amount: c.amount || 0,
+          status: c.status || "Pending",
+          branch: c.branch || owner?.branch || "Head Office",
+          assignedAgent: c.assignedAgent || "Unassigned",
+          bankName: c.bankName || owner?.bankDetails?.bankName || "-",
+          bankAccount: c.bankAccount || owner?.bankDetails?.accountNumber || "-",
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt
+        };
+      })
     });
   } catch (err) {
     console.error("Comprehensive analytics API error:", err);

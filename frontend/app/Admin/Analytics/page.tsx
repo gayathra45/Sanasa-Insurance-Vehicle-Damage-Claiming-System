@@ -7,6 +7,7 @@ import UserAvatarDropdown from "@/app/Components/UserAvatarDropdown";
 import SimpleLoader from "@/app/Components/SimpleLoader";
 import { API_URL } from "@/app/config";
 import { formatSriLankaDateTime, formatSriLankaDate } from "@/app/utils/dateFormatter";
+import { downloadReportExcel, downloadReportPDF } from "@/app/utils/reportExport";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Menu01Icon,
@@ -694,9 +695,9 @@ export default function AdminAnalyticsReportsPage() {
     }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [thirdPartyRequests, selectedBranch, tpStatusFilter, timeRange, customStartDate, customEndDate, searchQuery]);
 
-  // CSV Exporters
+  // CSV Exporters (with UTF-8 BOM for clean Excel rendering)
   const downloadCSV = (content: string, filename: string) => {
-    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\uFEFF" + content], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -771,9 +772,18 @@ export default function AdminAnalyticsReportsPage() {
     const st = exportStatus;
 
     if (exportScope === "claims") {
+      const normBranch = (val?: string) => (val || "").toLowerCase().replace(/\s*branch\s*/g, "").trim();
       const list = claimsList.filter((c) => {
-        if (br !== "All" && c.branch && c.branch.toLowerCase().trim() !== br.toLowerCase().trim()) return false;
-        if (st !== "all" && c.status?.toLowerCase() !== st.toLowerCase()) return false;
+        if (br !== "All" && normBranch(c.branch) !== normBranch(br)) return false;
+        if (st !== "all") {
+          const cs = (c.status || "").toLowerCase().trim();
+          const ts = st.toLowerCase().trim();
+          if (ts === "pending") {
+            if (!["pending", "review", "submitted", "under review"].includes(cs)) return false;
+          } else if (cs !== ts) {
+            return false;
+          }
+        }
         return matchesAdminDate(c.createdAt, range, start, end);
       });
       const totalAmount = list.reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
@@ -828,50 +838,211 @@ export default function AdminAnalyticsReportsPage() {
     }
   }, [claimsList, branchMatrix, agentPerformance, renewals, thirdPartyRequests, summary, exportScope, exportTimeRange, exportCustomStart, exportCustomEnd, exportBranch, exportStatus]);
 
-  // Handler to download targeted filtered CSV for Admin
-  const handleDownloadFilteredAdminCSV = () => {
+  // Build structured dataset for both Admin Excel (.xlsx) & PDF (.pdf) downloads
+  const buildAdminExportDataset = async () => {
     const rangeLabel = exportTimeRange === "custom" && exportCustomStart && exportCustomEnd
       ? `${exportCustomStart}_to_${exportCustomEnd}`
       : exportTimeRange;
     const branchLabel = exportBranch === "All" ? "National_Network" : `${exportBranch}_Branch`;
+    const dateStamp = new Date().toISOString().split("T")[0];
+    const metaLines = [
+      `Scope: ${exportScope.toUpperCase()}  |  Branch: ${exportBranch === "All" ? "All Branches (National Network)" : `${exportBranch} Branch`}  |  Time Window: ${rangeLabel.toUpperCase()}`,
+      `Status Filter: ${exportStatus.toUpperCase()}  |  Matching Records: ${exportFilteredData.count}`
+    ];
 
     if (exportScope === "claims") {
-      let csv = "Claim Number,Policyholder Name,NIC,Vehicle Number,Damage Type,Claim Amount (LKR),Status,Branch,Assigned Agent,Bank Name,Date Filed\r\n";
-      exportFilteredData.list.forEach((c: any) => {
-        csv += `"${c.claimNumber}","${c.policyHolderName || 'Policyholder'}","${c.userNic || '-'}","${c.vehicleNumber || '-'}","${c.damageType || 'Accident'}",${c.amount || 0},"${c.status || 'Pending'}","${c.branch || 'Head Office'}","${c.assignedAgent || 'Unassigned'}","${c.bankName || '-'}","${c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-GB') : '-'}"\r\n`;
-      });
-      downloadCSV(csv, `Sanasa_Admin_Claims_Audit_${branchLabel}_${rangeLabel}_${Date.now()}.csv`);
-    } else if (exportScope === "branches") {
-      let csv = "Branch Name,District,Province,Staff Members,Assigned Agents,Active Duty,Policyholders,Claims Total,Approved,Pending,In Progress,Rejected,Payout Sum (LKR),Avg Payout (LKR),Resolution Rate\r\n";
-      exportFilteredData.list.forEach((b: any) => {
-        csv += `"${b.branch}","${b.district}","${b.province}",${b.staffCount},${b.agentCount},${b.activeAgentCount},${b.policyholdersCount},${b.totalClaims},${b.approvedClaims},${b.pendingClaims},${b.inProgressClaims},${b.rejectedClaims},${b.totalPayoutLKR},${b.avgPayoutLKR},${b.resolutionRate}%\r\n`;
-      });
-      downloadCSV(csv, `Sanasa_Admin_Branch_Matrix_${branchLabel}_${Date.now()}.csv`);
-    } else if (exportScope === "agents") {
-      let csv = "Agent ID,Full Name,Email,Phone,Branch,Duty Availability,Account Status,Assigned Cases,Completed Evaluations,Evaluated Loss (LKR)\r\n";
-      exportFilteredData.list.forEach((a: any) => {
-        csv += `"${a.agentId}","${a.name}","${a.email}","${a.phone}","${a.branch}","${a.availability}","${a.status}",${a.assignedClaimsCount},${a.completedClaimsCount},${a.evaluatedLossLKR}\r\n`;
-      });
-      downloadCSV(csv, `Sanasa_Admin_Agent_Roster_${branchLabel}_${Date.now()}.csv`);
-    } else if (exportScope === "renewals") {
-      let csv = "Vehicle Plate,Vehicle Type,Make & Model,Policyholder Name,NIC,Mobile,Branch,Policy Expiry,Days Remaining,Quote Status,Renewal Premium (LKR),Payment Status,Payment Date\r\n";
-      exportFilteredData.list.forEach((r: any) => {
-        const premium = r.renewalQuote?.calculation?.totalRenewalAmount || r.renewalQuote?.calculation?.finalAnnualTotal || 0;
-        const expiry = r.vehicle?.calculatedExpiryDate || r.vehicle?.policyExpiryDate || '-';
-        const pDate = r.latestPaymentDate ? new Date(r.latestPaymentDate).toLocaleDateString('en-GB') : '-';
-        csv += `"${r.vehicle?.numberPlate || '-'}","${r.vehicle?.type || r.vehicle?.vehicleType || 'Motor'}","${r.vehicle?.company || ''} ${r.vehicle?.model || ''}","${r.owner?.name || '-'}","${r.owner?.nic || '-'}","${r.owner?.mobile || '-'}","${r.owner?.branch || 'Head Office'}","${expiry}",${r.vehicle?.daysRemaining ?? '-'},"${r.renewalQuote?.status || 'Pending'}","${premium}","${r.isPaid ? 'Paid' : 'Pending'}","${pDate}"\r\n`;
-      });
-      downloadCSV(csv, `Sanasa_Admin_Renewals_Audit_${branchLabel}_${rangeLabel}_${Date.now()}.csv`);
-    } else if (exportScope === "thirdparty") {
-      let csv = "Reference ID,Driver Name,Driver NIC,Driver Phone,Driver Address,Policyholder Name,Policyholder NIC,Branch,Authorized Plates,Pass Fee (LKR),Payment Status,Authorization Status,Pass URL,Created Date\r\n";
-      exportFilteredData.list.forEach((t: any) => {
-        const plates = (t.selectedVehicles || []).map((v: any) => v.numberPlate).join("; ");
-        csv += `"${t.requestReference || "-"}","${t.driverDetails?.fullName || "-"}","${t.driverDetails?.nicNumber || "-"}","${t.driverDetails?.phoneNumber || "-"}","${t.driverDetails?.residentialAddress ? t.driverDetails.residentialAddress.replace(/"/g, '""') : "-"}","${t.policyHolderName || "-"}","${t.policyHolderNic || "-"}","${t.branch || "-"}","${plates || "-"}","${t.fee || 300}","${t.payment?.status || "Pending Payment"}","${t.status || "Pending Branch Approval"}","${t.secureAccess?.accessUrl || "-"}","${t.createdAt ? new Date(t.createdAt).toLocaleDateString("en-GB") : "-"}"\r\n`;
-      });
-      downloadCSV(csv, `Sanasa_Admin_ThirdParty_Audit_${branchLabel}_${rangeLabel}_${Date.now()}.csv`);
-    } else {
-      handleExportExecutiveSummary();
+      let rowsList = exportFilteredData.list;
+      if (rowsList.length === 0 && claimsList.length === 0) {
+        try {
+          const fallbackRes = await fetch(`${API_URL}/admin/claims`);
+          if (fallbackRes.ok) {
+            const fallbackJson = await fallbackRes.json();
+            if (Array.isArray(fallbackJson.claims)) rowsList = fallbackJson.claims;
+          }
+        } catch {}
+      }
+      return {
+        title: "Sanasa Admin — Claims & Loss Audit Report",
+        sheetName: "Claims Audit",
+        filenameBase: `Sanasa_Admin_Claims_Audit_${branchLabel}_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Claim Number", "Policyholder Name", "NIC", "Vehicle Number", "Damage Type", "Claim Amount (LKR)", "Status", "Branch", "Assigned Agent", "Bank Name", "Date Filed"],
+        rows: rowsList.map((c: any) => [
+          c.claimNumber || "-",
+          c.policyHolderName || "Policyholder",
+          c.userNic || "-",
+          c.vehicleNumber || c.vehiclePlate || "-",
+          c.damageType || "Accident",
+          Number(c.amount) || 0,
+          c.status || "Pending",
+          c.branch || "Head Office",
+          c.assignedAgent || "Unassigned",
+          c.bankName || "-",
+          c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-GB") : "-"
+        ])
+      };
     }
+
+    if (exportScope === "branches") {
+      return {
+        title: "Sanasa Admin — Regional Branch Performance Matrix",
+        sheetName: "Branch Matrix",
+        filenameBase: `Sanasa_Admin_Branch_Matrix_${branchLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Branch Name", "District", "Province", "Staff", "Agents", "Active Agents", "Policyholders", "Total Claims", "Approved", "Pending", "In Progress", "Rejected", "Payout (LKR)", "Resolution Rate"],
+        rows: exportFilteredData.list.map((b: any) => [
+          b.branch,
+          b.district,
+          b.province,
+          b.staffCount,
+          b.agentCount,
+          b.activeAgentCount,
+          b.policyholdersCount,
+          b.totalClaims,
+          b.approvedClaims,
+          b.pendingClaims,
+          b.inProgressClaims,
+          b.rejectedClaims,
+          Number(b.totalPayoutLKR) || 0,
+          `${b.resolutionRate || 0}%`
+        ])
+      };
+    }
+
+    if (exportScope === "agents") {
+      return {
+        title: "Sanasa Admin — Field Agent Operations Roster",
+        sheetName: "Field Agents",
+        filenameBase: `Sanasa_Admin_Agent_Roster_${branchLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Agent ID", "Full Name", "Email", "Phone", "Branch", "Duty Status", "Account Status", "Assigned Cases", "Completed", "Evaluated Loss (LKR)"],
+        rows: exportFilteredData.list.map((a: any) => [
+          a.agentId,
+          a.name,
+          a.email,
+          a.phone,
+          a.branch,
+          a.availability,
+          a.status,
+          a.assignedClaimsCount,
+          a.completedClaimsCount,
+          Number(a.evaluatedLossLKR) || 0
+        ])
+      };
+    }
+
+    if (exportScope === "renewals") {
+      return {
+        title: "Sanasa Admin — Policy Renewals & Fleet Audit",
+        sheetName: "Policy Renewals",
+        filenameBase: `Sanasa_Admin_Renewals_Audit_${branchLabel}_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Vehicle Plate", "Vehicle Type", "Make & Model", "Policyholder", "NIC", "Mobile", "Branch", "Policy Expiry", "Days Left", "Quote Status", "Premium (LKR)", "Payment Status", "Payment Date"],
+        rows: exportFilteredData.list.map((r: any) => {
+          const premium = r.renewalQuote?.calculation?.totalRenewalAmount || r.renewalQuote?.calculation?.finalAnnualTotal || 0;
+          const expiry = r.vehicle?.calculatedExpiryDate || r.vehicle?.policyExpiryDate || "-";
+          const pDate = r.latestPaymentDate ? new Date(r.latestPaymentDate).toLocaleDateString("en-GB") : "-";
+          return [
+            r.vehicle?.numberPlate || "-",
+            r.vehicle?.type || r.vehicle?.vehicleType || "Motor",
+            `${r.vehicle?.company || ""} ${r.vehicle?.model || ""}`.trim() || "-",
+            r.owner?.name || "-",
+            r.owner?.nic || "-",
+            r.owner?.mobile || "-",
+            r.owner?.branch || "Head Office",
+            expiry,
+            r.vehicle?.daysRemaining ?? "-",
+            r.renewalQuote?.status || "Pending",
+            Number(premium) || 0,
+            r.isPaid ? "Paid" : "Pending",
+            pDate
+          ];
+        })
+      };
+    }
+
+    if (exportScope === "thirdparty") {
+      return {
+        title: "Sanasa Admin — Third-Party Drivers & NFC Audit",
+        sheetName: "Third-Party Drivers",
+        filenameBase: `Sanasa_Admin_ThirdParty_Audit_${branchLabel}_${rangeLabel}_${dateStamp}`,
+        metaLines,
+        headers: ["Reference ID", "Driver Name", "Driver NIC", "Driver Phone", "Policyholder", "Policyholder NIC", "Branch", "Authorized Plates", "Fee (LKR)", "Payment", "Status", "Created Date"],
+        rows: exportFilteredData.list.map((t: any) => [
+          t.requestReference || "-",
+          t.driverDetails?.fullName || "-",
+          t.driverDetails?.nicNumber || "-",
+          t.driverDetails?.phoneNumber || "-",
+          t.policyHolderName || "-",
+          t.policyHolderNic || "-",
+          t.branch || "-",
+          (t.selectedVehicles || []).map((v: any) => v.numberPlate).join("; ") || "-",
+          t.fee || 300,
+          t.payment?.status || "Pending Payment",
+          t.status || "Pending Branch Approval",
+          t.createdAt ? new Date(t.createdAt).toLocaleDateString("en-GB") : "-"
+        ])
+      };
+    }
+
+    // Executive KPI Summary
+    return {
+      title: "Sanasa Admin — Executive KPI Summary Report",
+      sheetName: "Executive Summary",
+      filenameBase: `Sanasa_Executive_Summary_${dateStamp}`,
+      metaLines,
+      headers: ["Metric", "Value"],
+      rows: [
+        ["Total Claims Registered", summary.totalClaims],
+        ["Approved Claims", summary.approvedClaims],
+        ["Pending Claims", summary.pendingClaims],
+        ["In Progress Claims", summary.inProgressClaims],
+        ["Rejected Claims", summary.rejectedClaims],
+        ["Claims Resolution Rate", `${summary.approvalRate}%`],
+        ["Total Approved Payout (LKR)", summary.totalApprovedPayout],
+        ["Total Estimated Loss (LKR)", summary.totalEstimatedLoss],
+        ["Average Payout Per Claim (LKR)", summary.avgPayoutPerClaim],
+        ["Total Policyholders", summary.totalPolicyholders],
+        ["Approved Policyholders", summary.approvedPolicyholders],
+        ["Insured Vehicle Fleet", summary.totalVehicles],
+        ["Policies Expiring Within 45 Days", expiringRenewalsCount],
+        ["Renewals Paid & Finalized", paidRenewalsCount],
+        ["Total Renewal Premiums Collected (LKR)", totalRenewalPremiums],
+        ["Total Field Agents", summary.totalAgents],
+        ["Active Duty Agents", summary.activeAgents],
+        ["Regional Branches", summary.totalBranches],
+        ["Total Office Staff", summary.totalStaffMembers],
+        ["Today Logins", summary.todayLogins],
+        ["System Login Security Rate", `${summary.loginSuccessRate}%`]
+      ]
+    };
+  };
+
+  // Handler to download real Excel (.xlsx) workbook for Admin
+  const handleDownloadFilteredAdminCSV = async () => {
+    const dataset = await buildAdminExportDataset();
+    downloadReportExcel({
+      filename: `${dataset.filenameBase}.xlsx`,
+      sheetName: dataset.sheetName,
+      headers: dataset.headers,
+      rows: dataset.rows
+    });
+    showToast(`Downloaded Excel workbook (${dataset.rows.length} rows)!`, "success");
+    setShowExportModal(false);
+  };
+
+  // Handler to download real PDF (.pdf) report for Admin
+  const handleDownloadFilteredAdminPDF = async () => {
+    const dataset = await buildAdminExportDataset();
+    downloadReportPDF({
+      filename: `${dataset.filenameBase}.pdf`,
+      title: dataset.title,
+      metaLines: dataset.metaLines,
+      headers: dataset.headers,
+      rows: dataset.rows
+    });
+    showToast(`Downloaded PDF report (${dataset.rows.length} rows)!`, "success");
+    setShowExportModal(false);
   };
 
   const handleExportThirdPartyCSV = () => {
@@ -3122,19 +3293,19 @@ export default function AdminAnalyticsReportsPage() {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={handlePrintFilteredAdminDossier}
+                  onClick={handleDownloadFilteredAdminPDF}
                   className="px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-95"
                 >
-                  <HugeiconsIcon icon={File01Icon} className="w-4 h-4 text-slate-600" strokeWidth={2} />
-                  <span>Print Audit Dossier</span>
+                  <HugeiconsIcon icon={File01Icon} className="w-4 h-4 text-rose-600" strokeWidth={2} />
+                  <span>Download PDF</span>
                 </button>
 
                 <button
                   onClick={handleDownloadFilteredAdminCSV}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-[#000080] hover:bg-[#102A43] rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-95 border-none"
+                  className="px-5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5 active:scale-95 border-none"
                 >
                   <HugeiconsIcon icon={Download01Icon} className="w-4 h-4 text-white" strokeWidth={2} />
-                  <span>Download Filtered CSV</span>
+                  <span>Download Excel</span>
                 </button>
               </div>
             </div>
