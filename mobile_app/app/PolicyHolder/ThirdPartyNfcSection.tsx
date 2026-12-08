@@ -1114,22 +1114,22 @@ export default function ThirdPartyNfcSection({
                   </Text>
                   <Text style={styles.orderSub}>Assigned Branch: {o.branch}</Text>
 
-                  {/* 6-Stage Order Tracking Bar */}
+                  {/* 5-Stage Order Tracking Bar */}
                   {!isRejected && (() => {
                     const trackSteps = [
                       { key: "Request Submitted", label: "Placed" },
-                      { key: "Approved", label: "Received" },
-                      { key: "Processing", label: "Process" },
-                      { key: "NFC Card Preparation", label: "NFC Prep" },
+                      { key: "Approved", label: "Approved" },
+                      { key: "Processing", label: "NFC Prep" },
                       { key: "Ready for Collection", label: "Ready" },
                       { key: "Collected", label: "Collected" }
                     ];
-                    const curStepIdx = trackSteps.findIndex((st) => st.key === o.status);
+                    const normalizedStatus = String(o.status) === "NFC Card Preparation" ? "Processing" : o.status;
+                    const curStepIdx = trackSteps.findIndex((st) => st.key === normalizedStatus);
                     return (
                       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#e2e8f0" }}>
                         {trackSteps.map((st, idx) => {
-                          const passed = curStepIdx > idx || (curStepIdx === idx && idx === 5);
-                          const current = curStepIdx === idx && idx !== 5;
+                          const passed = curStepIdx > idx || (curStepIdx === idx && idx === 4);
+                          const current = curStepIdx === idx && idx !== 4;
                           return (
                             <View key={st.key} style={{ alignItems: "center", flex: 1 }}>
                               <View

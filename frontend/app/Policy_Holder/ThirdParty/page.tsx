@@ -4273,13 +4273,14 @@ export default function ThirdPartyPage() {
                   const isPaid = order.payment?.status === "Paid";
                   const steps = [
                     { key: "Request Submitted", label: "Order Placed", sub: "Submitted" },
-                    { key: "Approved", label: "Branch Received", sub: "Verified" },
-                    { key: "Processing", label: "Processing", sub: "In Queue" },
-                    { key: "NFC Card Preparation", label: "NFC Prep", sub: "Encoding Tag" },
-                    { key: "Ready for Collection", label: "Ready", sub: "At Branch Desk" },
+                    { key: "Approved", label: "Branch Approved", sub: "Verified" },
+                    { key: "Processing", label: "NFC Preparation", sub: "Encoding Tag" },
+                    { key: "Ready for Collection", label: "Ready for Pickup", sub: "At Branch Desk" },
                     { key: "Collected", label: "Collected", sub: "Handed Over" }
                   ];
-                  const currentIdx = steps.findIndex((s) => s.key === order.status);
+                  const normalizedOrderStatus =
+                    order.status === "NFC Card Preparation" ? "Processing" : order.status;
+                  const currentIdx = steps.findIndex((s) => s.key === normalizedOrderStatus);
                   const allCardsEncoded =
                     Boolean(order.issuedCards?.length) &&
                     Boolean(order.issuedCards?.every((c: any) => c.isPrepared));
@@ -4309,19 +4310,19 @@ export default function ThirdPartyPage() {
                         </span>
                       </div>
 
-                      {/* 6-Stage Order Tracking Stepper */}
+                      {/* 5-Stage Order Tracking Stepper */}
                       {!isRejected ? (
                         <div className="pt-2 pb-1">
                           <div className="flex items-start justify-between relative">
-                            <div className="absolute top-3.5 left-[8%] right-[8%] h-0.5 bg-slate-200 z-0" />
+                            <div className="absolute top-3.5 left-[10%] right-[10%] h-0.5 bg-slate-200 z-0" />
                             <div
-                              className="absolute top-3.5 left-[8%] h-0.5 bg-emerald-500 z-0 transition-all duration-300"
-                              style={{ width: `${(Math.max(0, currentIdx) / 5) * 84}%` }}
+                              className="absolute top-3.5 left-[10%] h-0.5 bg-emerald-500 z-0 transition-all duration-300"
+                              style={{ width: `${(Math.max(0, currentIdx) / 4) * 80}%` }}
                             />
                             {steps.map((st, i) => {
-                              const isEncodingDone = i === 3 && order.status === "NFC Card Preparation" && allCardsEncoded;
-                              const passed = currentIdx > i || isEncodingDone || (currentIdx === i && i === 5);
-                              const isCurrent = !isEncodingDone && order.status === st.key && i !== 5;
+                              const isEncodingDone = i === 2 && normalizedOrderStatus === "Processing" && allCardsEncoded;
+                              const passed = currentIdx > i || isEncodingDone || (currentIdx === i && i === 4);
+                              const isCurrent = !isEncodingDone && normalizedOrderStatus === st.key && i !== 4;
 
                               return (
                                 <div key={st.key} className="flex flex-col items-center flex-1 text-center relative z-10 px-1">

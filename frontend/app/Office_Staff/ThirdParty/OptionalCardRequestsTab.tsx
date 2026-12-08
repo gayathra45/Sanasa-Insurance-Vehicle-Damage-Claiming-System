@@ -160,14 +160,13 @@ const safeCurrency = (val?: number | null) => {
 };
 
 /**
- * 6-Stage Branch NFC Card Order Fulfillment Lifecycle
+ * 5-Stage Branch NFC Card Order Fulfillment Lifecycle
  * ---------------------------------------------------------------------------
- * 1. Request Submitted    -> ORDER_PLACED
- * 2. Approved             -> ORDER_RECEIVED_BY_BRANCH (generates INACTIVE NFC tokens)
- * 3. Processing           -> PROCESSING
- * 4. NFC Card Preparation -> NFC_CARD_PREPARATION (write & test physical cards via NFC Writer)
- * 5. Ready for Collection -> COMPLETED_READY_FOR_COLLECTION (sends dynamic Branch SMS)
- * 6. Collected            -> COLLECTED (cards remain INACTIVE until Policy Holder OTP activation)
+ * 1. Request Submitted    -> Order Placed
+ * 2. Approved             -> Branch Approved (generates INACTIVE NFC tokens)
+ * 3. Processing           -> NFC Preparation (encoding & testing physical cards)
+ * 4. Ready for Collection -> Ready for Pickup (triggers dynamic Branch SMS)
+ * 5. Collected            -> Handed Over (cards remain INACTIVE until Policy Holder OTP activation)
  */
 const LIFECYCLE_STEPS = [
   {
@@ -180,27 +179,19 @@ const LIFECYCLE_STEPS = [
   },
   {
     key: "Approved",
-    fullName: "Received by Branch",
-    shortName: "Received",
-    subLabel: "Branch Verified",
+    fullName: "Branch Approved",
+    shortName: "Approved",
+    subLabel: "Cards Generated",
     icon: Shield01Icon,
     stepNum: 2
   },
   {
     key: "Processing",
-    fullName: "Processing",
-    shortName: "Processing",
-    subLabel: "In Branch Queue",
-    icon: RefreshIcon,
-    stepNum: 3
-  },
-  {
-    key: "NFC Card Preparation",
     fullName: "NFC Preparation",
     shortName: "NFC Prep",
     subLabel: "Encoding & Testing",
     icon: SmartPhone01Icon,
-    stepNum: 4
+    stepNum: 3
   },
   {
     key: "Ready for Collection",
@@ -208,7 +199,7 @@ const LIFECYCLE_STEPS = [
     shortName: "Ready",
     subLabel: "SMS Sent • Counter",
     icon: Building01Icon,
-    stepNum: 5
+    stepNum: 4
   },
   {
     key: "Collected",
@@ -216,7 +207,7 @@ const LIFECYCLE_STEPS = [
     shortName: "Collected",
     subLabel: "Handed Over",
     icon: CheckmarkCircle01Icon,
-    stepNum: 6
+    stepNum: 5
   }
 ];
 
@@ -269,8 +260,8 @@ const getStageGuidance = (order: NfcOrder) => {
     case "Ready for Collection":
       return {
         icon: Building01Icon,
-        badgeText: "COMPLETED_READY_FOR_COLLECTION",
-        title: `Stage 5: Completed — Ready for Collection at ${order.branch} Branch`,
+        badgeText: "READY FOR COLLECTION",
+        title: `Stage 4: Completed — Ready for Collection at ${order.branch} Branch`,
         description: `All ${order.quantity} physical NFC cards are prepared, tested, and ready for pickup (cards remain INACTIVE until Policy Holder completes OTP activation). Record handover once collected.`,
         actionHint: "Action: Confirm Handed Over",
         badgeColor: "bg-teal-50 text-teal-700 border-teal-200",
@@ -281,7 +272,7 @@ const getStageGuidance = (order: NfcOrder) => {
       return {
         icon: CheckmarkCircle01Icon,
         badgeText: "COLLECTED",
-        title: "Stage 6: Cards Collected by Policy Holder",
+        title: "Stage 5: Cards Collected by Policy Holder",
         description: `Collected by ${order.collectionInfo?.collectedBy || order.policyHolderName}${order.collectionInfo?.collectedAt ? ` on ${safeFormatDateTime(order.collectionInfo.collectedAt)}` : ""}. Cards remain INACTIVE until the Policy Holder registers a driver and verifies SMS + Email OTP.`,
         actionHint: "Collected",
         badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -1450,14 +1441,10 @@ export default function OptionalCardRequestsTab({
               <div className="flex flex-col gap-6">
               {/* Status Workflow Progression (Shown only AFTER Branch confirms/approves the request) */}
               {selectedOrder.status !== "Request Submitted" && (() => {
-                const stepKeys = [
-                  "Request Submitted",
-                  "Approved",
-                  "Processing",
-                  "Ready for Collection",
-                  "Collected"
-                ];
-                const currentIdx = stepKeys.indexOf(selectedOrder.status);
+                const normalizedStatus =
+                  selectedOrder.status === "NFC Card Preparation" ? "Processing" : selectedOrder.status;
+                const stepKeys = LIFECYCLE_STEPS.map((s) => s.key);
+                const currentIdx = stepKeys.indexOf(normalizedStatus);
                 const isRejected = selectedOrder.status === "Rejected";
                 const stageGuidance = getStageGuidance(selectedOrder);
                 const allCardsEncoded =
@@ -1521,10 +1508,10 @@ export default function OptionalCardRequestsTab({
                       </div>
                     </div>
 
-                    {/* Stepper Timeline & Track */}
+                    {/* Stepper Timeline & Track (5 evenly aligned columns in one horizontal row) */}
                     <div className="relative pt-1 pb-2 overflow-x-auto">
                       <div className="min-w-[540px] relative">
-                        {/* Base background track (centered on 48px icon below 32px badge slot: 32 + 24 - 3 = 53px) */}
+                        {/* Base background track (centered across 5 columns: 10% inset on each side) */}
                         <div className="absolute top-[53px] left-[10%] right-[10%] h-1.5 bg-slate-200/80 rounded-full z-0" />
 
                         {/* Dynamic active filled progress track */}
@@ -1535,20 +1522,25 @@ export default function OptionalCardRequestsTab({
                               ? "0%"
                               : currentIdx < 0
                               ? "0%"
-                              : `${Math.min(80, Math.max(0, (currentIdx / 4) * 80))}%`
+                              : `${Math.min(80, Math.max(0, (currentIdx / (LIFECYCLE_STEPS.length - 1)) * 80))}%`
                           }}
                         />
 
-                        {/* 5 Stage Nodes */}
+                        {/* 5 Stage Nodes in a single aligned row */}
                         <div className="grid grid-cols-5 relative z-10 gap-2">
                           {LIFECYCLE_STEPS.map((step, idx) => {
-                            // Branch Approved (idx 1) and NFC Encoding (idx 2) update automatically;
-                            // when all physical cards are encoded during Processing, mark NFC Encoding as completed!
-                            const isEncodingDone = idx === 2 && selectedOrder.status === "Processing" && allCardsEncoded;
-                            const isCompleted = !isRejected && (currentIdx > idx || isEncodingDone);
+                            // When all physical cards are encoded during Processing / NFC Preparation (idx 2), mark it completed
+                            const isEncodingDone =
+                              idx === 2 &&
+                              (selectedOrder.status === "Processing" || selectedOrder.status === "NFC Card Preparation") &&
+                              allCardsEncoded;
+                            const isCompleted =
+                              !isRejected &&
+                              (currentIdx > idx || isEncodingDone || (currentIdx === idx && idx === LIFECYCLE_STEPS.length - 1));
                             const isCurrent =
                               !isRejected &&
                               !isEncodingDone &&
+                              !isCompleted &&
                               (currentIdx === idx || (currentIdx === -1 && idx === 0));
                             const isTerminatedHere = isRejected && idx === 0;
                             const stepTimestamp = getStepTimestamp(step.key);
