@@ -1605,29 +1605,27 @@ router.post("/branch/approve/:requestId", async (req, res) => {
       revokedAt: null,
       revokedBy: ""
     };
-    // CRITICAL SECURITY: Branch approval & NFC URL generation must NOT auto-activate the card.
-    // Card starts INACTIVE until Policy Holder completes SMS + Email OTP activation.
-    if (!request.activation || request.activation.status !== "ACTIVE") {
-      request.activation = {
-        status: "INACTIVE",
-        activatedAt: null,
-        activatedBy: "",
-        otpVerifiedAt: null,
-        otpVerificationId: null,
-        deactivatedAt: null,
-        deactivatedBy: "",
-        deactivationReason: "",
-        history: [
-          ...((request.activation && request.activation.history) || []),
-          {
-            action: "ISSUED_INACTIVE",
-            timestamp: new Date(),
-            performedBy: staff.name || "Branch Staff",
-            note: "Branch approved and NFC access URL generated. Awaiting Policy Holder OTP activation."
-          }
-        ]
-      };
-    }
+    // Permanent Drivers are automatically ACTIVE once approved/completed by the Branch.
+    // Policy Holders can Temporarily Block, Unblock, Renew, or Terminate access anytime.
+    request.activation = {
+      status: "ACTIVE",
+      activatedAt: new Date(),
+      activatedBy: staff.name || "Branch Staff",
+      otpVerifiedAt: null,
+      otpVerificationId: null,
+      deactivatedAt: null,
+      deactivatedBy: "",
+      deactivationReason: "",
+      history: [
+        ...((request.activation && request.activation.history) || []),
+        {
+          action: "ACTIVATED",
+          timestamp: new Date(),
+          performedBy: staff.name || "Branch Staff",
+          note: "Permanent driver pass automatically activated upon branch approval."
+        }
+      ]
+    };
     if (!request.nfcIssuance || request.nfcIssuance.stage === "Not Started") {
       request.nfcIssuance = {
         ...(request.nfcIssuance?.toObject ? request.nfcIssuance.toObject() : request.nfcIssuance || {}),
@@ -2335,14 +2333,10 @@ router.get("/driver-pass/:token", async (req, res) => {
         });
       }
 
-      if (
-        request.activation?.status === "INACTIVE" ||
-        request.activation?.status === "PENDING_VERIFICATION" ||
-        request.activation?.status === "DEACTIVATED"
-      ) {
+      if (request.activation?.status === "DEACTIVATED") {
         return res.status(403).json({
           code: "CARD_NOT_ACTIVATED",
-          error: "Access Not Activated. This NFC card has not been activated yet. Please contact your Policy Holder or the relevant Branch to activate access."
+          error: "This permanent driver pass has been deactivated by the policyholder."
         });
       }
 
@@ -2750,14 +2744,10 @@ async function requireDriverSession(req, res, next) {
       });
     }
 
-    if (
-      request.activation?.status === "INACTIVE" ||
-      request.activation?.status === "PENDING_VERIFICATION" ||
-      request.activation?.status === "DEACTIVATED"
-    ) {
+    if (request.activation?.status === "DEACTIVATED") {
       return res.status(403).json({
         code: "CARD_NOT_ACTIVATED",
-        error: "Access Not Activated. This NFC card has not been activated yet. Please contact your Policy Holder or the relevant Branch to activate access."
+        error: "This permanent driver pass has been deactivated by the policyholder."
       });
     }
 
@@ -2831,14 +2821,10 @@ router.post("/driver-session", async (req, res) => {
         });
       }
 
-      if (
-        request.activation?.status === "INACTIVE" ||
-        request.activation?.status === "PENDING_VERIFICATION" ||
-        request.activation?.status === "DEACTIVATED"
-      ) {
+      if (request.activation?.status === "DEACTIVATED") {
         return res.status(403).json({
           code: "CARD_NOT_ACTIVATED",
-          error: "Access Not Activated. This NFC card has not been activated yet. Please contact your Policy Holder or the relevant Branch to activate access."
+          error: "This permanent driver pass has been deactivated by the policyholder."
         });
       }
 

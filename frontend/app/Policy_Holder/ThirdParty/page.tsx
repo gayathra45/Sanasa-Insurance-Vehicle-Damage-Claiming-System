@@ -2301,34 +2301,6 @@ export default function ThirdPartyPage() {
                             </button>
                           )}
 
-                          {/* Permanent Driver NFC Activation / Deactivation Controls (Policy Holder OTP) */}
-                          {selectedDriverDetail.status === "Approved" &&
-                            selectedDriverDetail.activation?.status &&
-                            selectedDriverDetail.activation.status !== "ACTIVE" && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenPermOtpModal(selectedDriverDetail)}
-                              className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 rounded-xl transition-all cursor-pointer shadow-xs border-none active:scale-95"
-                              title="Verify Policy Holder OTP (SMS & Email) to activate NFC card"
-                            >
-                              <HugeiconsIcon icon={Shield01Icon} className="w-4 h-4" />
-                              <span>Activate NFC Card (OTP)</span>
-                            </button>
-                          )}
-
-                          {selectedDriverDetail.status === "Approved" &&
-                            selectedDriverDetail.activation?.status === "ACTIVE" && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeactivatePermanent(selectedDriverDetail)}
-                              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 px-3.5 py-2 rounded-xl transition-all cursor-pointer shadow-xs active:scale-95"
-                              title="Deactivate NFC card access (requires fresh OTP to reactivate)"
-                            >
-                              <HugeiconsIcon icon={Cancel01Icon} className="w-4 h-4" />
-                              <span>Deactivate NFC</span>
-                            </button>
-                          )}
-
                           {selectedDriverDetail.status === "Temporarily Blocked" ? (
                             <button
                               type="button"
