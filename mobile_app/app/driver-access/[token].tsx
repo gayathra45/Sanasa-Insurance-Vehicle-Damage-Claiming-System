@@ -629,24 +629,6 @@ export default function MobileDriverPortalScreen() {
                   <Text style={styles.badgeBranchText}>{profile?.branch || "Galle"}</Text>
                 </View>
 
-                {/* Normal Live Chat Button */}
-                <TouchableOpacity
-                  style={styles.headerIconBtn}
-                  onPress={openMobileSupportChat}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="chatbubble-ellipses" size={19} color="#00ddff" />
-                </TouchableOpacity>
-
-                {/* AI Chat Bot Button */}
-                <TouchableOpacity
-                  style={styles.headerIconBtn}
-                  onPress={openMobileAIChat}
-                  activeOpacity={0.8}
-                >
-                  <MaterialCommunityIcons name="robot" size={20} color="#38bdf8" />
-                </TouchableOpacity>
-
                 {/* Notification Bell */}
                 <TouchableOpacity
                   style={[styles.headerIconBtn, claims.length > 0 && styles.headerIconBtnAlert]}
@@ -730,12 +712,6 @@ export default function MobileDriverPortalScreen() {
                 </Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileSupportChat} activeOpacity={0.85}>
-                  <Ionicons name="chatbubble-ellipses" size={17} color="#38bdf8" />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileAIChat} activeOpacity={0.85}>
-                  <MaterialCommunityIcons name="robot" size={18} color="#38bdf8" />
-                </TouchableOpacity>
                 <TouchableOpacity style={styles.frostedHeaderBtn} onPress={handleLogout} activeOpacity={0.85}>
                   <Text style={styles.avatarTextSmall}>{profile?.driverName?.charAt(0).toUpperCase() || "D"}</Text>
                 </TouchableOpacity>
@@ -765,12 +741,6 @@ export default function MobileDriverPortalScreen() {
                   </Text>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                  <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileSupportChat} activeOpacity={0.85}>
-                    <Ionicons name="chatbubble-ellipses" size={17} color="#38bdf8" />
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileAIChat} activeOpacity={0.85}>
-                    <MaterialCommunityIcons name="robot" size={18} color="#38bdf8" />
-                  </TouchableOpacity>
                   <TouchableOpacity style={styles.frostedHeaderBtn} onPress={handleLogout} activeOpacity={0.85}>
                     <Text style={styles.avatarTextSmall}>{profile?.driverName?.charAt(0).toUpperCase() || "D"}</Text>
                   </TouchableOpacity>
@@ -843,12 +813,6 @@ export default function MobileDriverPortalScreen() {
                 </Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileSupportChat} activeOpacity={0.85}>
-                  <Ionicons name="chatbubble-ellipses" size={17} color="#38bdf8" />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileAIChat} activeOpacity={0.85}>
-                  <MaterialCommunityIcons name="robot" size={18} color="#38bdf8" />
-                </TouchableOpacity>
                 <TouchableOpacity style={styles.frostedHeaderBtn} onPress={handleLogout} activeOpacity={0.85}>
                   <Text style={styles.avatarTextSmall}>{profile?.driverName?.charAt(0).toUpperCase() || "D"}</Text>
                 </TouchableOpacity>
@@ -883,12 +847,6 @@ export default function MobileDriverPortalScreen() {
                   activeOpacity={0.85}
                 >
                   <Ionicons name="download-outline" size={17} color="#ffffff" />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileSupportChat} activeOpacity={0.85}>
-                  <Ionicons name="chatbubble-ellipses" size={17} color="#38bdf8" />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.frostedHeaderBtn} onPress={openMobileAIChat} activeOpacity={0.85}>
-                  <MaterialCommunityIcons name="robot" size={18} color="#38bdf8" />
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.frostedHeaderBtn} onPress={handleLogout} activeOpacity={0.85}>
                   <Text style={styles.avatarTextSmall}>{profile?.driverName?.charAt(0).toUpperCase() || "D"}</Text>
