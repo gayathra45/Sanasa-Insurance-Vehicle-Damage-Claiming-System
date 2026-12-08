@@ -173,10 +173,38 @@ export default function AdminBackupsPage() {
     }
   };
 
-  // 4. Download file
-  const handleDownload = (filename: string) => {
-    const downloadUrl = `${API_URL}/admin/backups/download/${encodeURIComponent(filename)}`;
-    window.open(downloadUrl, "_blank");
+  // 4. Download file directly via Blob (never blocked by popup blockers)
+  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
+
+  const handleDownload = async (filename: string) => {
+    if (downloadingFile) return;
+    setDownloadingFile(filename);
+    try {
+      const downloadUrl = `${API_URL}/admin/backups/download/${encodeURIComponent(filename)}`;
+      const res = await fetch(downloadUrl);
+      if (!res.ok) {
+        let errMsg = `Download failed (HTTP ${res.status})`;
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) errMsg = errJson.error;
+        } catch {}
+        throw new Error(errMsg);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.setAttribute("download", filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+      triggerToast("success", `Downloaded ${filename} successfully.`);
+    } catch (err: any) {
+      triggerToast("error", err.message || "Failed to download backup archive.");
+    } finally {
+      setDownloadingFile(null);
+    }
   };
 
   return (

@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "fs";
 import {
   getBackupSettings,
   saveBackupSettings,
@@ -58,11 +59,20 @@ router.get("/download/:filename", (req, res) => {
   try {
     const { filename } = req.params;
     const filePath = getBackupPath(filename);
+    const stat = fs.statSync(filePath);
 
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-    res.setHeader("Content-Type", "application/gzip");
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Length", stat.size);
 
-    return res.download(filePath, filename);
+    const stream = fs.createReadStream(filePath);
+    stream.on("error", (streamErr) => {
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, error: streamErr.message });
+      }
+    });
+    return stream.pipe(res);
   } catch (err) {
     return res.status(404).json({ success: false, error: err.message });
   }

@@ -157,3 +157,4 @@ export function downloadReportPDF({
   const finalFilename = filename.endsWith(".pdf") ? filename : `${filename}.pdf`;
   doc.save(finalFilename);
 }
+
