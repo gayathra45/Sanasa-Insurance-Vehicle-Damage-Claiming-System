@@ -562,6 +562,7 @@ export default function ThirdPartyDriverPortalPage() {
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [unassignedCard, setUnassignedCard] = useState<any | null>(null);
   const [isLoggedOut, setIsLoggedOut] = useState(false);
 
@@ -841,6 +842,7 @@ export default function ThirdPartyDriverPortalPage() {
 
         const data = await res.json();
         if (!res.ok) {
+          setErrorCode(data.code || null);
           throw new Error(data.error || "Failed to establish secure driver session.");
         }
 
@@ -1915,8 +1917,55 @@ export default function ThirdPartyDriverPortalPage() {
     );
   }
 
-  // Error / Revocation Screen
+  // Error / Inactive / Expired / Revocation Screen (ZERO protected vehicle or policy info shown)
   if (error || !sessionToken) {
+    const isNotActivated =
+      errorCode === "CARD_NOT_ACTIVATED" ||
+      (error || "").toLowerCase().includes("not activated");
+    const isExpired =
+      errorCode === "ACCESS_EXPIRED" ||
+      (error || "").toLowerCase().includes("expired");
+    const isBlocked =
+      errorCode === "CARD_BLOCKED" ||
+      (error || "").toLowerCase().includes("blocked");
+
+    const statusBadge = isNotActivated
+      ? "INACTIVE – NOT ACTIVATED"
+      : isExpired
+      ? "ACCESS EXPIRED"
+      : isBlocked
+      ? "TEMPORARILY BLOCKED"
+      : "ACCESS DENIED";
+
+    const headingTitle = isNotActivated
+      ? "Access Not Activated"
+      : isExpired
+      ? "Access Expired"
+      : isBlocked
+      ? "Access Temporarily Blocked"
+      : "Access Link Inactive or Revoked";
+
+    const displayMessage = isNotActivated
+      ? "Access Not Activated. This NFC card has not been activated yet. Please contact your Policy Holder or the relevant Branch to activate access."
+      : error ||
+        "This driver authorization token is no longer active, has expired, or was revoked by the vehicle owner or regional branch.";
+
+    const accentCardBorder = isNotActivated
+      ? "border-amber-200"
+      : isExpired
+      ? "border-orange-200"
+      : "border-rose-200";
+    const accentIconBox = isNotActivated
+      ? "bg-amber-50 border-amber-200 text-amber-600"
+      : isExpired
+      ? "bg-orange-50 border-orange-200 text-orange-600"
+      : "bg-rose-50 border-rose-200 text-rose-600";
+    const accentPill = isNotActivated
+      ? "bg-amber-100 text-amber-800 border-amber-200"
+      : isExpired
+      ? "bg-orange-100 text-orange-800 border-orange-200"
+      : "bg-rose-100 text-rose-800 border-rose-200";
+
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-between font-sans select-none">
         <div className="bg-[#0B1E32] text-white text-xs px-6 py-2.5 flex justify-between items-center">
@@ -1928,13 +1977,16 @@ export default function ThirdPartyDriverPortalPage() {
         </div>
 
         <div className="max-w-md w-full mx-auto my-auto p-6">
-          <div className="bg-white border border-rose-200 rounded-3xl p-8 text-center shadow-sm">
-            <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto mb-4">
+          <div className={`bg-white border ${accentCardBorder} rounded-3xl p-8 text-center shadow-sm`}>
+            <div className={`w-16 h-16 rounded-2xl border ${accentIconBox} flex items-center justify-center mx-auto mb-4`}>
               <HugeiconsIcon icon={Alert02Icon} className="w-8 h-8" />
             </div>
-            <h2 className="text-xl font-bold text-slate-900 mb-2">Access Link Inactive or Revoked</h2>
-            <p className="text-slate-500 text-xs leading-relaxed mb-6">
-              {error || "This driver authorization token is no longer active, has expired, or was revoked by the vehicle owner or regional branch."}
+            <span className={`inline-block px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border mb-3 ${accentPill}`}>
+              {statusBadge}
+            </span>
+            <h2 className="text-xl font-bold text-slate-900 mb-2">{headingTitle}</h2>
+            <p className="text-slate-600 text-xs leading-relaxed mb-6">
+              {displayMessage}
             </p>
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-left text-xs space-y-2 mb-6">
               <div className="flex justify-between text-slate-500">

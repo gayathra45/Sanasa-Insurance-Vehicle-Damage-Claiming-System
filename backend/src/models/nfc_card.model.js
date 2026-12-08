@@ -41,6 +41,7 @@ const nfcCardSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: [
+        "Inactive",
         "Pending Preparation",
         "Ready for Collection",
         "Available",
@@ -51,9 +52,25 @@ const nfcCardSchema = new mongoose.Schema(
         "Revoked",
         "Disabled"
       ],
-      default: "Available",
+      default: "Inactive",
       index: true
     },
+    activationStatus: {
+      type: String,
+      enum: ["INACTIVE", "PENDING_VERIFICATION", "ACTIVE", "EXPIRED", "DEACTIVATED", "REVOKED"],
+      default: "INACTIVE",
+      index: true
+    },
+    driverType: {
+      type: String,
+      enum: ["Optional", "Permanent"],
+      default: "Optional"
+    },
+    activatedAt: { type: Date, default: null },
+    activatedBy: { type: String, default: "" },
+    deactivatedAt: { type: Date, default: null },
+    deactivatedBy: { type: String, default: "" },
+    deactivationReason: { type: String, default: "" },
     currentAssignment: {
       assignmentId: { type: String, default: "", index: true },
       driverName: { type: String, default: "" },
@@ -68,24 +85,38 @@ const nfcCardSchema = new mongoose.Schema(
       endDate: { type: Date, default: null },
       durationType: {
         type: String,
-        enum: ["1 Day", "2 Days", "7 Days", "10 Days", "Custom", ""],
+        enum: ["1 Week", "2 Weeks", "3 Weeks", "4 Weeks", "1 Day", "2 Days", "7 Days", "10 Days", "Custom", ""],
         default: ""
       },
       reason: { type: String, default: "" },
       status: {
         type: String,
-        enum: ["None", "Scheduled", "Active", "Temporarily Blocked", "Expired", "Terminated"],
+        enum: ["None", "Inactive", "Scheduled", "Active", "Temporarily Blocked", "Expired", "Terminated"],
         default: "None"
       },
       isBlocked: { type: Boolean, default: false },
       blockedAt: { type: Date, default: null },
       blockedReason: { type: String, default: "" },
+      expiryAlertSent: { type: Boolean, default: false },
+      otpVerifiedAt: { type: Date, default: null },
       tokenHash: { type: String, default: "", index: true },
       rawToken: { type: String, default: "" },
       accessUrl: { type: String, default: "" },
       assignedAt: { type: Date, default: null },
       assignedBy: { type: String, default: "" }
     },
+    activationHistory: [
+      {
+        action: { type: String, required: true }, // "ACTIVATED", "DEACTIVATED", "EXPIRED", "REVOKED", "BLOCKED", "UNBLOCKED"
+        assignmentId: { type: String, default: "" },
+        driverName: { type: String, default: "" },
+        vehiclePlate: { type: String, default: "" },
+        performedBy: { type: String, default: "" },
+        otpVerificationId: { type: mongoose.Schema.Types.ObjectId, ref: "OtpVerification", default: null },
+        timestamp: { type: Date, default: Date.now },
+        note: { type: String, default: "" }
+      }
+    ],
     assignmentHistory: [
       {
         assignmentId: { type: String, required: true },

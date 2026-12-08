@@ -174,6 +174,28 @@ const thirdPartyRegistrationSchema = new mongoose.Schema(
       handedOverBy: { type: String, default: "" },
       handoverNotes: { type: String, default: "" }
     },
+    activation: {
+      status: {
+        type: String,
+        enum: ["INACTIVE", "PENDING_VERIFICATION", "ACTIVE", "EXPIRED", "DEACTIVATED", "REVOKED"],
+        default: "INACTIVE"
+      },
+      activatedAt: { type: Date, default: null },
+      activatedBy: { type: String, default: "" },
+      otpVerifiedAt: { type: Date, default: null },
+      otpVerificationId: { type: mongoose.Schema.Types.ObjectId, ref: "OtpVerification", default: null },
+      deactivatedAt: { type: Date, default: null },
+      deactivatedBy: { type: String, default: "" },
+      deactivationReason: { type: String, default: "" },
+      history: [
+        {
+          action: { type: String, required: true },
+          timestamp: { type: Date, default: Date.now },
+          performedBy: { type: String, default: "" },
+          note: { type: String, default: "" }
+        }
+      ]
+    },
     accessLogs: [
       {
         accessedAt: { type: Date, default: Date.now },
@@ -189,8 +211,10 @@ const thirdPartyRegistrationSchema = new mongoose.Schema(
       },
       startDate: { type: Date, default: null },
       endDate: { type: Date, default: null },
+      isScheduled: { type: Boolean, default: false },
       isExpired: { type: Boolean, default: false },
-      expiredAt: { type: Date, default: null }
+      expiredAt: { type: Date, default: null },
+      expiryAlertSent: { type: Boolean, default: false }
     },
     accessControl: {
       isBlocked: { type: Boolean, default: false },

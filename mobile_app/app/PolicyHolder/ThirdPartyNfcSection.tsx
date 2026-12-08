@@ -136,7 +136,23 @@ export default function ThirdPartyNfcSection({
   const [assignDriverPhone, setAssignDriverPhone] = useState("");
   const [assignDriverNic, setAssignDriverNic] = useState("");
   const [assignDriverAddress, setAssignDriverAddress] = useState("");
-  const [assignDurationPreset, setAssignDurationPreset] = useState("7 Days");
+  const [assignDurationPreset, setAssignDurationPreset] = useState("1 Week");
+  const [showCustomDurationModal, setShowCustomDurationModal] = useState(false);
+  const [customFromDate, setCustomFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customToDate, setCustomToDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customDateError, setCustomDateError] = useState<string | null>(null);
+  const [otpChannelStatus, setOtpChannelStatus] = useState<{
+    phoneMasked?: string;
+    emailMasked?: string;
+    smsDelivered?: boolean;
+    emailDelivered?: boolean;
+    smsError?: string | null;
+    emailError?: string | null;
+  } | null>(null);
   const [assignStartDate, setAssignStartDate] = useState(() => new Date().toISOString().slice(0, 16));
   const [assignEndDate, setAssignEndDate] = useState(() => {
     const d = new Date();
@@ -249,21 +265,54 @@ export default function ThirdPartyNfcSection({
     }
   }, [subTab, fetchCards, fetchOrders]);
 
-  // Duration Preset Change Helper
+  // Duration Preset Change Helper (1-4 Weeks + Custom Date Range Modal)
   const handleDurationChange = (preset: string) => {
+    if (preset === "Custom") {
+      setCustomFromDate(assignStartDate ? assignStartDate.slice(0, 10) : new Date().toISOString().slice(0, 10));
+      setCustomToDate(
+        assignEndDate
+          ? assignEndDate.slice(0, 10)
+          : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      );
+      setCustomDateError(null);
+      setShowCustomDurationModal(true);
+      return;
+    }
     setAssignDurationPreset(preset);
     const start = new Date();
-    setAssignStartDate(start.toISOString().slice(0, 16));
+    setAssignStartDate(start.toISOString().slice(0, 10));
     let days = 7;
-    if (preset === "1 Day") days = 1;
-    else if (preset === "2 Days") days = 2;
-    else if (preset === "7 Days") days = 7;
-    else if (preset === "10 Days") days = 10;
-    else if (preset === "Custom") days = parseInt(customDays, 10) || 3;
+    if (preset === "1 Week" || preset === "7 Days") days = 7;
+    else if (preset === "2 Weeks") days = 14;
+    else if (preset === "3 Weeks") days = 21;
+    else if (preset === "4 Weeks") days = 28;
 
     const end = new Date();
     end.setDate(end.getDate() + days);
-    setAssignEndDate(end.toISOString().slice(0, 16));
+    setAssignEndDate(end.toISOString().slice(0, 10));
+  };
+
+  const handleConfirmCustomDurationMobile = () => {
+    setCustomDateError(null);
+    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    if (!dateRegex.test(customFromDate.trim()) || !dateRegex.test(customToDate.trim())) {
+      setCustomDateError("Use YYYY-MM-DD format (e.g. 2026-12-15).");
+      return;
+    }
+    const fromD = new Date(customFromDate.trim());
+    const toD = new Date(customToDate.trim());
+    if (isNaN(fromD.getTime()) || isNaN(toD.getTime())) {
+      setCustomDateError("Invalid calendar date.");
+      return;
+    }
+    if (toD < fromD) {
+      setCustomDateError("To Date cannot be earlier than From Date.");
+      return;
+    }
+    setAssignDurationPreset("Custom");
+    setAssignStartDate(customFromDate.trim());
+    setAssignEndDate(customToDate.trim());
+    setShowCustomDurationModal(false);
   };
 
   // Open Assign Modal for a Card
@@ -274,10 +323,11 @@ export default function ThirdPartyNfcSection({
     setAssignDriverNic("");
     setAssignDriverAddress("");
     setAssignPlate(vehicles[0]?.numberPlate || "");
-    setAssignDurationPreset("7 Days");
-    handleDurationChange("7 Days");
+    setAssignDurationPreset("1 Week");
+    handleDurationChange("1 Week");
     setOtpSent(false);
     setOtpCode("");
+    setOtpChannelStatus(null);
     setAssignError(null);
     setShowAssignModal(true);
   };
@@ -312,9 +362,17 @@ export default function ThirdPartyNfcSection({
       }
 
       setOtpSent(true);
+      setOtpChannelStatus({
+        phoneMasked: data.phoneMasked,
+        emailMasked: data.emailMasked,
+        smsDelivered: data.smsDelivered,
+        emailDelivered: data.emailDelivered,
+        smsError: data.smsError,
+        emailError: data.emailError
+      });
       showCustomAlert(
-        "OTP Sent",
-        `A 6-digit authorization code was sent to your registered mobile phone (${data.phoneMasked || "registered phone"}).`,
+        "OTP Sent (SMS & Email)",
+        data.message || `A 6-digit verification code was sent to Policy Holder's registered mobile (${data.phoneMasked || "on file"}) and email (${data.emailMasked || "on file"}).`,
         "success"
       );
     } catch (err: any) {
@@ -1046,6 +1104,48 @@ export default function ThirdPartyNfcSection({
                   </Text>
                   <Text style={styles.orderSub}>Assigned Branch: {o.branch}</Text>
 
+                  {/* 6-Stage Order Tracking Bar */}
+                  {!isRejected && (() => {
+                    const trackSteps = [
+                      { key: "Request Submitted", label: "Placed" },
+                      { key: "Approved", label: "Received" },
+                      { key: "Processing", label: "Process" },
+                      { key: "NFC Card Preparation", label: "NFC Prep" },
+                      { key: "Ready for Collection", label: "Ready" },
+                      { key: "Collected", label: "Collected" }
+                    ];
+                    const curStepIdx = trackSteps.findIndex((st) => st.key === o.status);
+                    return (
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#e2e8f0" }}>
+                        {trackSteps.map((st, idx) => {
+                          const passed = curStepIdx > idx || (curStepIdx === idx && idx === 5);
+                          const current = curStepIdx === idx && idx !== 5;
+                          return (
+                            <View key={st.key} style={{ alignItems: "center", flex: 1 }}>
+                              <View
+                                style={{
+                                  width: 20,
+                                  height: 20,
+                                  borderRadius: 10,
+                                  backgroundColor: passed ? "#16a34a" : current ? "#0284c7" : "#e2e8f0",
+                                  alignItems: "center",
+                                  justifyContent: "center"
+                                }}
+                              >
+                                <Text style={{ color: passed || current ? "#ffffff" : "#64748b", fontSize: 10, fontWeight: "700" }}>
+                                  {passed ? "✓" : idx + 1}
+                                </Text>
+                              </View>
+                              <Text style={{ fontSize: 9, marginTop: 3, fontWeight: current || passed ? "700" : "500", color: current ? "#0284c7" : passed ? "#0f172a" : "#94a3b8", textAlign: "center" }}>
+                                {st.label}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    );
+                  })()}
+
                   {isReady && (
                     <View style={styles.readyAlert}>
                       <Ionicons name="checkmark-circle" size={16} color="#16a34a" />
@@ -1288,36 +1388,62 @@ export default function ThirdPartyNfcSection({
                 onChangeText={(t) => setAssignDriverNic(t.toUpperCase())}
               />
 
-              {/* Duration Presets */}
-              <Text style={styles.fieldLabel}>Assignment Duration:</Text>
+              {/* Duration Presets (1-4 Weeks + Custom Calendar Modal) */}
+              <Text style={styles.fieldLabel}>Optional Driver Access Duration:</Text>
               <View style={styles.durationPillRow}>
-                {["1 Day", "2 Days", "7 Days", "10 Days", "Custom"].map((preset) => (
+                {[
+                  { value: "1 Week", label: "1 Week (7d)" },
+                  { value: "2 Weeks", label: "2 Weeks (14d)" },
+                  { value: "3 Weeks", label: "3 Weeks (21d)" },
+                  { value: "4 Weeks", label: "4 Weeks (28d)" },
+                  { value: "Custom", label: "Custom Dates" }
+                ].map((opt) => (
                   <TouchableOpacity
-                    key={preset}
+                    key={opt.value}
                     style={[
                       styles.durationPresetPill,
-                      assignDurationPreset === preset && styles.durationPresetPillActive
+                      assignDurationPreset === opt.value && styles.durationPresetPillActive
                     ]}
-                    onPress={() => handleDurationChange(preset)}
+                    onPress={() => handleDurationChange(opt.value)}
                   >
                     <Text
                       style={[
                         styles.durationPresetPillText,
-                        assignDurationPreset === preset && styles.durationPresetPillTextActive
+                        assignDurationPreset === opt.value && styles.durationPresetPillTextActive
                       ]}
                     >
-                      {preset}
+                      {opt.label}
                     </Text>
                   </TouchableOpacity>
                 ))}
               </View>
 
-              {/* OTP Verification Step */}
-              <View style={styles.otpSection}>
-                <Text style={styles.otpTitle}>Policyholder Authorization OTP</Text>
-                <Text style={styles.otpDesc}>
-                  Verification OTP is sent to YOUR phone ({userInfo?.phone || userInfo?.mobile || "verified phone"}).
+              <View style={{ backgroundColor: "#ecfdf5", borderColor: "#a7f3d0", borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 6, marginBottom: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: "#065f46" }}>
+                  Selected: {assignDurationPreset} ({assignStartDate} → {assignEndDate})
                 </Text>
+                <Text style={{ fontSize: 11, color: "#047857", marginTop: 2 }}>
+                  Access timer begins only after successful Policy Holder OTP activation.
+                </Text>
+              </View>
+
+              {/* OTP Verification Step (Dual-Channel SMS + Email to Policy Holder ONLY) */}
+              <View style={styles.otpSection}>
+                <Text style={styles.otpTitle}>Policy Holder OTP (SMS + Email)</Text>
+                <Text style={styles.otpDesc}>
+                  Sent ONLY to Policy Holder&apos;s registered phone ({userInfo?.phone || userInfo?.mobile || "on file"}) &amp; email ({userInfo?.email || "on file"}).
+                </Text>
+
+                {otpChannelStatus && (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: otpChannelStatus.smsDelivered ? "#047857" : "#b45309" }}>
+                      {otpChannelStatus.smsDelivered ? `✓ SMS (${otpChannelStatus.phoneMasked})` : `⚠ SMS: ${otpChannelStatus.smsError || "Failed"}`}
+                    </Text>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: otpChannelStatus.emailDelivered ? "#047857" : "#b45309" }}>
+                      {otpChannelStatus.emailDelivered ? `✓ Email (${otpChannelStatus.emailMasked})` : `⚠ Email: ${otpChannelStatus.emailError || "Failed"}`}
+                    </Text>
+                  </View>
+                )}
 
                 <TouchableOpacity
                   style={styles.sendOtpBtn}
@@ -1358,6 +1484,73 @@ export default function ThirdPartyNfcSection({
                 <Text style={styles.assignSubmitBtnText}>Verify OTP & Activate Driver</Text>
               )}
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ═════════════════════════════════════════════════════════════ */}
+      {/* 3B. CUSTOM DURATION DATE-RANGE POPUP MODAL */}
+      {/* ═════════════════════════════════════════════════════════════ */}
+      <Modal
+        visible={showCustomDurationModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowCustomDurationModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.choiceModalBox}>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>Custom Access Duration</Text>
+              <TouchableOpacity onPress={() => setShowCustomDurationModal(false)}>
+                <Ionicons name="close" size={22} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 12, color: "#64748b", marginBottom: 12 }}>
+              Enter start and end dates (YYYY-MM-DD) for Optional Driver access.
+            </Text>
+
+            <Text style={styles.fieldLabel}>From Date (YYYY-MM-DD):</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="2026-12-08"
+              value={customFromDate}
+              onChangeText={(t) => {
+                setCustomFromDate(t);
+                setCustomDateError(null);
+              }}
+            />
+
+            <Text style={styles.fieldLabel}>To Date (YYYY-MM-DD):</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="2026-12-22"
+              value={customToDate}
+              onChangeText={(t) => {
+                setCustomToDate(t);
+                setCustomDateError(null);
+              }}
+            />
+
+            {customDateError && (
+              <Text style={{ color: "#dc2626", fontSize: 12, fontWeight: "600", marginTop: 6 }}>
+                {customDateError}
+              </Text>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={{ flex: 1, paddingVertical: 12, borderRadius: 10, borderWidth: 1, borderColor: "#cbd5e1", alignItems: "center" }}
+                onPress={() => setShowCustomDurationModal(false)}
+              >
+                <Text style={{ color: "#334155", fontWeight: "700", fontSize: 13 }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1, paddingVertical: 12, borderRadius: 10, backgroundColor: "#059669", alignItems: "center" }}
+                onPress={handleConfirmCustomDurationMobile}
+              >
+                <Text style={{ color: "#ffffff", fontWeight: "700", fontSize: 13 }}>Confirm Dates</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

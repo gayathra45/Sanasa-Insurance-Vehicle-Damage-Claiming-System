@@ -108,6 +108,7 @@ export default function MobileDriverPortalScreen() {
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabType>("dashboard");
   const [profile, setProfile] = useState<DriverProfile | null>(null);
@@ -373,6 +374,7 @@ export default function MobileDriverPortalScreen() {
         });
         const data = await res.json();
         if (!res.ok) {
+          setErrorCode(data.code || null);
           throw new Error(data.error || "Driver access link is invalid or revoked.");
         }
 
@@ -532,13 +534,42 @@ export default function MobileDriverPortalScreen() {
   }
 
   if (error || !sessionToken) {
+    const isNotActivated =
+      errorCode === "CARD_NOT_ACTIVATED" ||
+      (error || "").toLowerCase().includes("not activated");
+    const isExpired =
+      errorCode === "ACCESS_EXPIRED" ||
+      (error || "").toLowerCase().includes("expired");
+    const isBlocked =
+      errorCode === "CARD_BLOCKED" ||
+      (error || "").toLowerCase().includes("blocked");
+
+    const titleText = isNotActivated
+      ? "Access Not Activated"
+      : isExpired
+      ? "Access Expired"
+      : isBlocked
+      ? "Access Temporarily Blocked"
+      : "Access Link Inactive";
+
+    const descText = isNotActivated
+      ? "Access Not Activated. This NFC card has not been activated yet. Please contact your Policy Holder or the relevant Branch to activate access."
+      : error || "This driver link has been revoked or expired.";
+
+    const iconName = isNotActivated
+      ? "lock-closed-outline"
+      : isExpired
+      ? "time-outline"
+      : "alert-circle-outline";
+    const iconColor = isNotActivated ? "#d97706" : isExpired ? "#ea580c" : "#dc2626";
+
     return (
       <View style={styles.centerContainer}>
-        <View style={styles.errorIconCircle}>
-          <Ionicons name="alert-circle-outline" size={42} color="#dc2626" />
+        <View style={[styles.errorIconCircle, isNotActivated ? { backgroundColor: "#fef3c7" } : isExpired ? { backgroundColor: "#ffedd5" } : null]}>
+          <Ionicons name={iconName as any} size={42} color={iconColor} />
         </View>
-        <Text style={styles.errorTitle}>Access Link Inactive</Text>
-        <Text style={styles.errorDesc}>{error || "This driver link has been revoked or expired."}</Text>
+        <Text style={styles.errorTitle}>{titleText}</Text>
+        <Text style={styles.errorDesc}>{descText}</Text>
         <TouchableOpacity style={styles.btnPrimary} onPress={() => router.replace("/")}>
           <Text style={styles.btnPrimaryText}>Return to Home</Text>
         </TouchableOpacity>

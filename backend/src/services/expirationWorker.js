@@ -60,31 +60,20 @@ export function initExpirationWorker() {
             ]
           });
 
-          card.status = "Available";
-          card.currentAssignment = {
-            assignmentId: "",
-            driverName: "",
-            driverPhone: "",
-            driverNic: "",
-            driverAddress: "",
-            driverPhoto: "",
-            vehiclePlate: "",
-            vehicleType: "",
-            vehicleModel: "",
-            startDate: null,
-            endDate: null,
-            durationType: "",
-            reason: "",
-            status: "None",
-            isBlocked: false,
-            blockedAt: null,
-            blockedReason: "",
-            tokenHash: "",
-            rawToken: "",
-            accessUrl: "",
-            assignedAt: null,
-            assignedBy: ""
-          };
+          card.status = "Expired";
+          card.activationStatus = "EXPIRED";
+          card.currentAssignment.status = "Expired";
+          card.currentAssignment.isBlocked = false;
+          card.activationHistory = card.activationHistory || [];
+          card.activationHistory.push({
+            action: "EXPIRED",
+            assignmentId: asg.assignmentId,
+            driverName: asg.driverName,
+            vehiclePlate: asg.vehiclePlate,
+            performedBy: "System",
+            timestamp: now,
+            note: "Access automatically expired at end of configured duration"
+          });
           card.lastActivity = now;
           await card.save();
           emitNfcCardUpdated(card);
@@ -160,6 +149,10 @@ export function initExpirationWorker() {
             console.log(`[ExpirationWorker] Expiring permanent driver pass ${reg.requestReference}`);
             reg.status = "Expired";
             dur.isExpired = true;
+            dur.expiredAt = now;
+            if (reg.activation) {
+              reg.activation.status = "EXPIRED";
+            }
             reg.updatedAt = now;
             await reg.save();
             emitThirdPartyRequestUpdated(reg);

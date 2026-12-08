@@ -8,8 +8,10 @@ import NfcTransferJob from "../models/nfc_transfer_job.model.js";
 import OtpVerification from "../models/otp_verification.model.js";
 import User from "../models/user.model.js";
 import Claim from "../models/claim.model.js";
+import OfficeStaff from "../models/office_staff.model.js";
 import ThirdPartyRegistration from "../models/third_party_registration.model.js";
 import { sendSms, normalizeSriLankanPhone } from "../services/smsService.js";
+import { sendEmail, getBaseTemplate, formatSriLankaDateTime } from "../utils/email.js";
 import { uploadToCloudinary } from "../utils/upload.js";
 import {
   emitNfcOrderUpdated,
@@ -31,12 +33,341 @@ const getStripe = () => {
   return new Stripe(secretKey);
 };
 
-// Helper to auto-expire any card whose assignment endDate has passed
+// Helper to resolve Branch display name, ID, and contact phone dynamically from MongoDB
+async function resolveBranchContact(branchName) {
+  const cleanName = String(branchName || "").trim();
+  const baseName = cleanName.replace(/\s+Branch$/i, "").trim();
+  let staffDoc = null;
+  if (baseName) {
+    staffDoc = await OfficeStaff.findOne({
+      branch: new RegExp(`^${baseName}(\\s+Branch)?$`, "i")
+    }).lean();
+  }
+  const resolvedBranchName = staffDoc?.name || (baseName ? `${baseName} Branch` : "SANASA Insurance Branch");
+  const resolvedBranchPhone = (staffDoc?.hotline || staffDoc?.mobile || staffDoc?.managerMobile || "").trim() || "Contact your local SANASA branch";
+  return {
+    branchId: staffDoc?._id ? String(staffDoc._id) : "",
+    branchName: resolvedBranchName,
+    branchPhone: resolvedBranchPhone
+  };
+}
+
+// Helper to mask email addresses safely for UI display
+function maskEmail(email) {
+  if (!email || !email.includes("@")) return "";
+  const [local, domain] = email.split("@");
+  if (local.length <= 2) return `${local[0] || "*"}***@${domain}`;
+  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+}
+
+// Helper: Dispatch cryptographically secure 6-digit OTP to Policy Holder's REGISTERED SMS & Email ONLY
+async function dispatchPolicyHolderActivationOtp({
+  policyHolderNic,
+  purpose,
+  driverType = "Optional",
+  cardId = "",
+  registrationId = "",
+  targetLabel = ""
+}) {
+  const cleanNic = String(policyHolderNic || "").trim().toUpperCase();
+  const user = await User.findOne({ nic: cleanNic });
+  if (!user) {
+    const err = new Error("Policyholder account not found.");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const userPhone = (user.mobile || user.phone || "").trim();
+  const userEmail = (user.email || "").trim();
+
+  if (!userPhone && !userEmail) {
+    const err = new Error("Policyholder has no registered mobile number or email address for OTP delivery.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  let normalizedPhone = "";
+  let phoneWarning = "";
+  if (userPhone) {
+    const norm = normalizeSriLankanPhone(userPhone);
+    if (norm.isValid) {
+      normalizedPhone = norm.normalized;
+    } else {
+      phoneWarning = norm.error || "Invalid registered mobile number format.";
+    }
+  } else {
+    phoneWarning = "No registered mobile number found on Policy Holder profile.";
+  }
+
+  // Enforce 45-second resend cooldown
+  const cooldownFilter = {
+    policyHolderNic: cleanNic,
+    purpose,
+    createdAt: { $gte: new Date(Date.now() - 45 * 1000) }
+  };
+  if (cardId) cooldownFilter.cardId = cardId;
+  if (registrationId) cooldownFilter.registrationId = registrationId;
+
+  const recentOtp = await OtpVerification.findOne(cooldownFilter);
+  if (recentOtp) {
+    const err = new Error("An OTP was recently sent. Please wait 45 seconds before requesting a new code.");
+    err.statusCode = 429;
+    throw err;
+  }
+
+  // Invalidate all prior unused OTPs for this target (preserving audit history)
+  const invalidateFilter = {
+    policyHolderNic: cleanNic,
+    purpose,
+    isUsed: false,
+    isInvalidated: false
+  };
+  if (cardId) invalidateFilter.cardId = cardId;
+  if (registrationId) invalidateFilter.registrationId = registrationId;
+
+  const now = new Date();
+  await OtpVerification.updateMany(invalidateFilter, {
+    $set: { isInvalidated: true, invalidatedAt: now }
+  });
+
+  // Generate cryptographically secure 6-digit OTP (NEVER log or return plaintext OTP)
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
+  const expiresAt = new Date(now.getTime() + 10 * 60 * 1000); // 10 minutes validity
+
+  const otpDoc = await OtpVerification.create({
+    policyHolderNic: cleanNic,
+    phoneNumber: normalizedPhone,
+    email: userEmail,
+    purpose,
+    driverType,
+    cardId: cardId || "",
+    registrationId: registrationId || "",
+    otpHash,
+    attempts: 0,
+    maxAttempts: 5,
+    expiresAt,
+    isVerified: false,
+    isUsed: false,
+    isInvalidated: false,
+    channels: {
+      smsDelivered: false,
+      emailDelivered: false,
+      smsError: "",
+      emailError: ""
+    }
+  });
+
+  const userDisplayName =
+    user.fullName || `${user.firstName || ""} ${user.lastName || ""}`.trim() || "Policy Holder";
+  const labelText = targetLabel || cardId || registrationId || "NFC Driver Card";
+
+  // 1. Send SMS to Policy Holder's registered phone ONLY
+  let smsDelivered = false;
+  let smsError = phoneWarning;
+  if (normalizedPhone) {
+    try {
+      const smsMessage = `[SANASA NFC SECURITY]\nDear ${userDisplayName},\nYour verification OTP to activate ${driverType} Driver NFC access (${labelText}) is: ${otp}\nValid for 10 minutes. Do NOT share this code with anyone.`;
+      const smsRes = await sendSms({
+        phone: normalizedPhone,
+        message: smsMessage,
+        recipientType: "PolicyHolder",
+        recipientName: userDisplayName,
+        eventType: "nfc_activation_otp",
+        idempotencyKey: `nfc_act_otp_${cleanNic}_${cardId || registrationId}_${otpDoc._id}`
+      });
+      smsDelivered = Boolean(smsRes?.success);
+      if (!smsDelivered) {
+        smsError = smsRes?.error || "SMS gateway did not confirm delivery.";
+      }
+    } catch (e) {
+      smsError = e.message || "SMS delivery failed.";
+    }
+  }
+
+  // 2. Send Email to Policy Holder's registered email ONLY
+  let emailDelivered = false;
+  let emailError = "";
+  if (userEmail) {
+    try {
+      const subject = `SANASA Insurance — NFC Card Activation OTP (${labelText})`;
+      const expiryFormatted = formatSriLankaDateTime(expiresAt);
+      const htmlBody = getBaseTemplate(
+        "NFC Card Activation Verification",
+        `
+          <h2>NFC Card Activation Security Code</h2>
+          <p>Dear <strong>${userDisplayName}</strong>,</p>
+          <p>You initiated activation for <strong>${driverType} Driver NFC Access (${labelText})</strong>. Enter the following One-Time Password (OTP) to confirm activation:</p>
+          <div style="text-align:center;">
+            <div class="otp-code">${otp}</div>
+          </div>
+          <table class="data-table">
+            <tr><td class="label">Target Card / Pass</td><td class="value highlight-value">${labelText}</td></tr>
+            <tr><td class="label">Driver Type</td><td class="value">${driverType} Driver</td></tr>
+            <tr><td class="label">Valid Until</td><td class="value">${expiryFormatted} (10 minutes)</td></tr>
+          </table>
+          <p style="color:#b91c1c;font-weight:600;">Security Notice: Never share this OTP with any driver or third party. SANASA staff will never ask for this code.</p>
+        `
+      );
+      const textBody = `Dear ${userDisplayName}, your SANASA Insurance OTP to activate ${driverType} Driver NFC access (${labelText}) is ${otp}. Valid for 10 minutes. Do not share this code.`;
+      const emailRes = await sendEmail(userEmail, subject, htmlBody, textBody);
+      emailDelivered = Boolean(emailRes?.sent);
+      if (!emailDelivered) {
+        emailError = emailRes?.error || "Email service not configured.";
+      }
+    } catch (e) {
+      emailError = e.message || "Email delivery failed.";
+    }
+  } else {
+    emailError = "No registered email address found on Policy Holder profile.";
+  }
+
+  otpDoc.channels = {
+    smsDelivered,
+    emailDelivered,
+    smsError: smsError || "",
+    emailError: emailError || ""
+  };
+  await otpDoc.save();
+
+  const phoneMasked = userPhone ? userPhone.replace(/(\d{3})\d+(\d{3})/, "$1****$2") : "";
+  const emailMasked = maskEmail(userEmail);
+
+  return {
+    otpId: otpDoc._id,
+    expiresAt,
+    phoneMasked,
+    emailMasked,
+    smsDelivered,
+    emailDelivered,
+    smsError: smsError || null,
+    emailError: emailError || null
+  };
+}
+
+// Helper: Verify Policy Holder OTP securely & mark as used (preserving audit trail)
+async function verifyPolicyHolderActivationOtp({ policyHolderNic, purpose, cardId = "", registrationId = "", otp }) {
+  const cleanNic = String(policyHolderNic || "").trim().toUpperCase();
+  const cleanOtp = String(otp || "").trim();
+  if (!cleanOtp || !/^\d{6}$/.test(cleanOtp)) {
+    const err = new Error("Please enter a valid 6-digit OTP code.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const query = {
+    policyHolderNic: cleanNic,
+    purpose,
+    isInvalidated: false,
+    isUsed: false
+  };
+  if (cardId) query.cardId = cardId;
+  if (registrationId) query.registrationId = registrationId;
+
+  const otpRecord = await OtpVerification.findOne(query).sort({ createdAt: -1 });
+  if (!otpRecord) {
+    const err = new Error("No active OTP request found. Please request a new verification code.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const now = new Date();
+  if (otpRecord.expiresAt && now > new Date(otpRecord.expiresAt)) {
+    otpRecord.isInvalidated = true;
+    otpRecord.invalidatedAt = now;
+    await otpRecord.save();
+    const err = new Error("This OTP has expired. Please request a new verification code.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (otpRecord.attempts >= otpRecord.maxAttempts) {
+    otpRecord.isInvalidated = true;
+    otpRecord.invalidatedAt = now;
+    await otpRecord.save();
+    const err = new Error("Maximum OTP attempts exceeded. Please request a new verification code.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const otpHash = crypto.createHash("sha256").update(cleanOtp).digest("hex");
+  if (otpRecord.otpHash !== otpHash) {
+    otpRecord.attempts += 1;
+    await otpRecord.save();
+    const remaining = Math.max(0, otpRecord.maxAttempts - otpRecord.attempts);
+    const err = new Error(`Invalid OTP code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  otpRecord.isVerified = true;
+  otpRecord.verifiedAt = now;
+  otpRecord.isUsed = true;
+  otpRecord.usedAt = now;
+  await otpRecord.save();
+  return otpRecord;
+}
+
+// Helper: Resolve authoritative Optional Driver access duration dates on the backend
+function resolveOptionalAccessDates({ durationType, startDate, endDate }) {
+  const now = new Date();
+  const presetDaysMap = {
+    "1 Week": 7,
+    "7 Days": 7,
+    "2 Weeks": 14,
+    "14 Days": 14,
+    "3 Weeks": 21,
+    "21 Days": 21,
+    "4 Weeks": 28,
+    "28 Days": 28,
+    "1 Day": 1,
+    "2 Days": 2,
+    "10 Days": 10
+  };
+
+  if (durationType && presetDaysMap[durationType]) {
+    const days = presetDaysMap[durationType];
+    const start = new Date(now.getTime());
+    const end = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+    return { start, end, normalizedDurationType: durationType };
+  }
+
+  // Custom Duration: strictly validate From Date & To Date
+  if (!startDate || !endDate) {
+    const err = new Error("Custom duration requires both From Date and To Date.");
+    err.statusCode = 400;
+    throw err;
+  }
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+    const err = new Error("Invalid start or end date format.");
+    err.statusCode = 400;
+    throw err;
+  }
+  // If user selected same calendar day with YYYY-MM-DD (00:00:00), extend end to 23:59:59.999
+  if (typeof endDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(endDate.trim())) {
+    end.setHours(23, 59, 59, 999);
+  }
+  if (end < start) {
+    const err = new Error("End date cannot be earlier than start date.");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (end <= now) {
+    const err = new Error("End date must be in the future.");
+    err.statusCode = 400;
+    throw err;
+  }
+  return { start, end, normalizedDurationType: "Custom" };
+}
+
+// Helper to auto-expire any card whose assignment endDate has passed (PRESERVING physical card NFC token!)
 async function autoExpireCardIfNeeded(card) {
   if (!card || !card.currentAssignment || !card.currentAssignment.endDate) return card;
   const now = new Date();
   const endDate = new Date(card.currentAssignment.endDate);
-  
+
   if (now > endDate && (card.status === "Active" || card.status === "Scheduled" || card.status === "Temporarily Blocked")) {
     const expiredAsg = {
       assignmentId: card.currentAssignment.assignmentId,
@@ -69,31 +400,20 @@ async function autoExpireCardIfNeeded(card) {
 
     card.assignmentHistory = card.assignmentHistory || [];
     card.assignmentHistory.push(expiredAsg);
-    card.status = "Available"; // Card becomes available for reassignment
-    card.currentAssignment = {
-      assignmentId: "",
-      driverName: "",
-      driverPhone: "",
-      driverNic: "",
-      driverAddress: "",
-      driverPhoto: "",
-      vehiclePlate: "",
-      vehicleType: "",
-      vehicleModel: "",
-      startDate: null,
-      endDate: null,
-      durationType: "",
-      reason: "",
-      status: "None",
-      isBlocked: false,
-      blockedAt: null,
-      blockedReason: "",
-      tokenHash: card.currentAssignment?.tokenHash || "",
-      rawToken: card.currentAssignment?.rawToken || "",
-      accessUrl: card.currentAssignment?.accessUrl || "",
-      assignedAt: null,
-      assignedBy: ""
-    };
+    card.status = "Expired";
+    card.activationStatus = "EXPIRED";
+    card.currentAssignment.status = "Expired";
+    card.currentAssignment.isBlocked = false;
+    card.activationHistory = card.activationHistory || [];
+    card.activationHistory.push({
+      action: "EXPIRED",
+      assignmentId: expiredAsg.assignmentId,
+      driverName: expiredAsg.driverName,
+      vehiclePlate: expiredAsg.vehiclePlate,
+      performedBy: "System",
+      timestamp: now,
+      note: "Auto-expired at configured end date"
+    });
     await card.save();
   }
   return card;
@@ -485,6 +805,8 @@ router.post("/branch/approve/:orderId", async (req, res) => {
           branch: order.branch,
           orderId: order._id,
           status: "Pending Preparation",
+          activationStatus: "INACTIVE",
+          driverType: "Optional",
           currentAssignment: {
             assignmentId: "",
             driverName: "",
@@ -525,7 +847,11 @@ router.post("/branch/approve/:orderId", async (req, res) => {
       }
     }
 
+    const prevStatus = order.status || "Request Submitted";
+    const branchContact = await resolveBranchContact(order.branch);
     order.status = "Approved";
+    order.stageCode = "ORDER_RECEIVED_BY_BRANCH";
+    if (branchContact.branchId) order.branchId = branchContact.branchId;
     order.issuedCards = issuedList;
     order.branchReview = {
       reviewedByStaffId: staffId || "",
@@ -536,10 +862,13 @@ router.post("/branch/approve/:orderId", async (req, res) => {
 
     order.statusHistory = order.statusHistory || [];
     order.statusHistory.push({
+      previousStatus: prevStatus,
       status: "Approved",
+      stageCode: "ORDER_RECEIVED_BY_BRANCH",
       timestamp: now,
       updatedBy: staffName || "Branch Staff",
-      note: notes || `Approved request for ${order.quantity} Optional NFC Cards. ${issuedList.length} card records generated.`
+      branchId: branchContact.branchId || order.branch,
+      note: notes || `Order received & approved by ${branchContact.branchName}. ${issuedList.length} inactive NFC card records generated.`
     });
 
     await order.save();
@@ -652,13 +981,20 @@ router.post("/branch/processing/:orderId", async (req, res) => {
     }
 
     const now = new Date();
+    const prevStatus = order.status || "Approved";
+    const branchContact = await resolveBranchContact(order.branch);
     order.status = "Processing";
+    order.stageCode = "PROCESSING";
+    if (branchContact.branchId) order.branchId = branchContact.branchId;
     order.statusHistory = order.statusHistory || [];
     order.statusHistory.push({
+      previousStatus: prevStatus,
       status: "Processing",
+      stageCode: "PROCESSING",
       timestamp: now,
       updatedBy: staffName || "Branch Staff",
-      note: notes || "Physical NFC cards are being prepared, written, and tested by branch staff."
+      branchId: branchContact.branchId || order.branch,
+      note: notes || "Order is being processed by branch staff."
     });
 
     await order.save();
@@ -676,9 +1012,59 @@ router.post("/branch/processing/:orderId", async (req, res) => {
 });
 
 /**
+ * POST /api/nfc-card/branch/preparation/:orderId
+ * Stage 4: Physical NFC Card Preparation (encoding & testing physical NFC cards; cards remain INACTIVE)
+ */
+router.post("/branch/preparation/:orderId", async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { staffId, staffName, notes, branch } = req.body;
+
+    const order = await NfcCardOrder.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ error: "Card order not found." });
+    }
+
+    if (branch && order.branch.toLowerCase() !== String(branch).trim().toLowerCase()) {
+      return res.status(403).json({ error: "Unauthorized: Request belongs to another branch." });
+    }
+
+    const now = new Date();
+    const prevStatus = order.status || "Processing";
+    const branchContact = await resolveBranchContact(order.branch);
+    order.status = "NFC Card Preparation";
+    order.stageCode = "NFC_CARD_PREPARATION";
+    if (branchContact.branchId) order.branchId = branchContact.branchId;
+    order.statusHistory = order.statusHistory || [];
+    order.statusHistory.push({
+      previousStatus: prevStatus,
+      status: "NFC Card Preparation",
+      stageCode: "NFC_CARD_PREPARATION",
+      timestamp: now,
+      updatedBy: staffName || "Branch Staff",
+      branchId: branchContact.branchId || order.branch,
+      note: notes || "Physical NFC cards are being encoded and tested by branch staff. Cards remain INACTIVE until Policy Holder OTP activation."
+    });
+
+    await order.save();
+    emitNfcOrderUpdated(order);
+
+    return res.json({
+      success: true,
+      message: `Order ${order.orderNumber} status updated to NFC Card Preparation.`,
+      order
+    });
+  } catch (err) {
+    console.error("POST /api/nfc-card/branch/preparation error:", err);
+    return res.status(500).json({ error: err.message || "Failed to update order to NFC Card Preparation." });
+  }
+});
+
+/**
  * POST /api/nfc-card/branch/ready/:orderId
- * Branch confirms physical preparation and verification is complete.
- * Cards now become Available for assignment by the Policyholder!
+ * Stage 5: Branch confirms physical preparation & testing is complete (COMPLETED – READY FOR COLLECTION).
+ * CRITICAL SECURITY: Cards remain INACTIVE (activationStatus = "INACTIVE") until Policy Holder OTP activation!
+ * Automatically sends dynamic Branch SMS to Policy Holder with strict duplicate prevention.
  */
 router.post("/branch/ready/:orderId", async (req, res) => {
   try {
@@ -695,12 +1081,16 @@ router.post("/branch/ready/:orderId", async (req, res) => {
     }
 
     const now = new Date();
+    const prevStatus = order.status || "NFC Card Preparation";
+    const branchContact = await resolveBranchContact(order.branch);
     order.status = "Ready for Collection";
+    order.stageCode = "COMPLETED_READY_FOR_COLLECTION";
+    if (branchContact.branchId) order.branchId = branchContact.branchId;
 
-    // Mark all cards in NfcCard model as Available!
+    // Make cards visible in Policy Holder inventory as Available to activate, while strictly INACTIVE!
     await NfcCard.updateMany(
-      { orderId: order._id, status: "Pending Preparation" },
-      { $set: { status: "Available" } }
+      { orderId: order._id, status: { $in: ["Pending Preparation", "Inactive"] } },
+      { $set: { status: "Available", activationStatus: "INACTIVE" } }
     );
 
     // Update issuedCards subdocuments
@@ -714,30 +1104,108 @@ router.post("/branch/ready/:orderId", async (req, res) => {
 
     order.statusHistory = order.statusHistory || [];
     order.statusHistory.push({
+      previousStatus: prevStatus,
       status: "Ready for Collection",
+      stageCode: "COMPLETED_READY_FOR_COLLECTION",
       timestamp: now,
       updatedBy: staffName || "Branch Staff",
-      note: notes || "Physical cards prepared, verified, and confirmed ready for collection."
+      branchId: branchContact.branchId || order.branch,
+      note: notes || `Physical NFC cards prepared and verified at ${branchContact.branchName}. Ready for collection (cards remain INACTIVE until OTP activation).`
     });
+
+    // Dynamic Ready-for-Collection SMS to Policy Holder ONLY (with strict duplicate prevention)
+    let smsStatusInfo = { skippedDuplicate: false, sent: false, error: null };
+    const alreadySentSuccess =
+      order.readySmsNotification?.status === "sent" || order.readySmsNotification?.status === "delivered";
+
+    if (alreadySentSuccess) {
+      smsStatusInfo.skippedDuplicate = true;
+      smsStatusInfo.sent = true;
+    } else {
+      // Look up Policy Holder's latest registered mobile from User DB (fallback to order.policyHolderPhone)
+      const ownerUser = await User.findOne({ nic: order.policyHolderNic }).lean();
+      const targetPhone = (ownerUser?.mobile || ownerUser?.phone || order.policyHolderPhone || "").trim();
+      const holderName = ownerUser?.fullName || order.policyHolderName || "Policy Holder";
+
+      if (targetPhone) {
+        const smsText = `Dear ${holderName}, your SANASA Insurance NFC Card has been successfully prepared and is ready for collection. Please visit ${branchContact.branchName} to collect your card. Branch Contact: ${branchContact.branchPhone}. Thank you – SANASA Insurance.`;
+        const idempotencyKey = `nfc_order_ready_${order._id}`;
+        try {
+          const smsRes = await sendSms({
+            phone: targetPhone,
+            message: smsText,
+            recipientType: "PolicyHolder",
+            recipientName: holderName,
+            eventType: "nfc_cards_ready",
+            idempotencyKey
+          });
+          const succeeded = Boolean(smsRes?.success);
+          order.readySmsNotification = {
+            status: succeeded ? "sent" : "failed",
+            sentAt: succeeded ? now : null,
+            lastAttemptAt: now,
+            attempts: (order.readySmsNotification?.attempts || 0) + 1,
+            recipientPhone: targetPhone,
+            branchName: branchContact.branchName,
+            branchPhone: branchContact.branchPhone,
+            message: smsText,
+            errorMessage: succeeded ? "" : (smsRes?.error || "SMS delivery failed"),
+            smsLogId: smsRes?.logId ? String(smsRes.logId) : "",
+            idempotencyKey
+          };
+          order.smsNotifications = order.smsNotifications || [];
+          order.smsNotifications.push({
+            eventType: "nfc_cards_ready",
+            recipientPhone: targetPhone,
+            message: smsText,
+            status: succeeded ? "sent" : "failed",
+            sentAt: now,
+            triggeredBy: staffName || "Branch Staff",
+            errorMessage: succeeded ? "" : (smsRes?.error || "SMS delivery failed"),
+            idempotencyKey
+          });
+          smsStatusInfo.sent = succeeded;
+          if (!succeeded) smsStatusInfo.error = smsRes?.error || "SMS gateway returned failure.";
+        } catch (smsErr) {
+          order.readySmsNotification = {
+            status: "failed",
+            sentAt: null,
+            lastAttemptAt: now,
+            attempts: (order.readySmsNotification?.attempts || 0) + 1,
+            recipientPhone: targetPhone,
+            branchName: branchContact.branchName,
+            branchPhone: branchContact.branchPhone,
+            message: smsText,
+            errorMessage: smsErr.message || "SMS dispatch error",
+            smsLogId: "",
+            idempotencyKey
+          };
+          order.smsNotifications = order.smsNotifications || [];
+          order.smsNotifications.push({
+            eventType: "nfc_cards_ready",
+            recipientPhone: targetPhone,
+            message: smsText,
+            status: "failed",
+            sentAt: now,
+            triggeredBy: staffName || "Branch Staff",
+            errorMessage: smsErr.message || "SMS dispatch error",
+            idempotencyKey
+          });
+          smsStatusInfo.error = smsErr.message;
+        }
+      } else {
+        smsStatusInfo.error = "Policy Holder has no registered mobile number.";
+      }
+    }
 
     await order.save();
     emitNfcOrderUpdated(order);
 
-    // Send SMS notifying Policyholder to collect cards
-    if (order.policyHolderPhone) {
-      sendSms({
-        phone: order.policyHolderPhone,
-        message: `[SANASA GENERAL INSURANCE]\nDear ${order.policyHolderName},\nYour ${order.quantity} Optional NFC Cards (${order.orderNumber}) are now READY FOR COLLECTION at the ${order.branch} branch.\nYou can collect them during branch business hours.\nHotline: 0725 575 575`,
-        recipientType: "PolicyHolder",
-        recipientName: order.policyHolderName,
-        eventType: "nfc_cards_ready"
-      }).catch((e) => console.warn("Cards ready SMS error:", e.message));
-    }
-
     return res.json({
       success: true,
-      message: `Order ${order.orderNumber} marked Ready for Collection. Cards are now Available.`,
-      order
+      message: `Order ${order.orderNumber} marked Ready for Collection. Cards remain INACTIVE until Policy Holder OTP activation.`,
+      order,
+      smsNotification: smsStatusInfo
     });
   } catch (err) {
     console.error("POST /api/nfc-card/branch/ready error:", err);
@@ -746,8 +1214,101 @@ router.post("/branch/ready/:orderId", async (req, res) => {
 });
 
 /**
+ * POST /api/nfc-card/branch/retry-ready-sms/:orderId
+ * Authorized Branch staff safely retries a failed Ready-for-Collection SMS without duplicating successful deliveries
+ */
+router.post("/branch/retry-ready-sms/:orderId", async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { staffName, branch } = req.body;
+
+    const order = await NfcCardOrder.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ error: "Card order not found." });
+    }
+
+    if (branch && order.branch.toLowerCase() !== String(branch).trim().toLowerCase()) {
+      return res.status(403).json({ error: "Unauthorized: Order belongs to another branch." });
+    }
+
+    if (
+      order.readySmsNotification?.status === "sent" ||
+      order.readySmsNotification?.status === "delivered"
+    ) {
+      return res.status(400).json({
+        error: "Ready-for-Collection SMS was already successfully sent. Duplicate notifications are prevented."
+      });
+    }
+
+    const now = new Date();
+    const branchContact = await resolveBranchContact(order.branch);
+    const ownerUser = await User.findOne({ nic: order.policyHolderNic }).lean();
+    const targetPhone = (ownerUser?.mobile || ownerUser?.phone || order.policyHolderPhone || "").trim();
+    const holderName = ownerUser?.fullName || order.policyHolderName || "Policy Holder";
+
+    if (!targetPhone) {
+      return res.status(400).json({ error: "Policy Holder has no registered mobile number." });
+    }
+
+    const nextAttempt = (order.readySmsNotification?.attempts || 0) + 1;
+    const smsText = `Dear ${holderName}, your SANASA Insurance NFC Card has been successfully prepared and is ready for collection. Please visit ${branchContact.branchName} to collect your card. Branch Contact: ${branchContact.branchPhone}. Thank you – SANASA Insurance.`;
+    const idempotencyKey = `nfc_order_ready_${order._id}_retry_${nextAttempt}`;
+
+    const smsRes = await sendSms({
+      phone: targetPhone,
+      message: smsText,
+      recipientType: "PolicyHolder",
+      recipientName: holderName,
+      eventType: "nfc_cards_ready",
+      idempotencyKey
+    });
+
+    const succeeded = Boolean(smsRes?.success);
+    order.readySmsNotification = {
+      status: succeeded ? "sent" : "failed",
+      sentAt: succeeded ? now : null,
+      lastAttemptAt: now,
+      attempts: nextAttempt,
+      recipientPhone: targetPhone,
+      branchName: branchContact.branchName,
+      branchPhone: branchContact.branchPhone,
+      message: smsText,
+      errorMessage: succeeded ? "" : (smsRes?.error || "SMS retry failed"),
+      smsLogId: smsRes?.logId ? String(smsRes.logId) : "",
+      idempotencyKey
+    };
+    order.smsNotifications = order.smsNotifications || [];
+    order.smsNotifications.push({
+      eventType: "nfc_cards_ready_retry",
+      recipientPhone: targetPhone,
+      message: smsText,
+      status: succeeded ? "sent" : "failed",
+      sentAt: now,
+      triggeredBy: staffName || "Branch Staff",
+      errorMessage: succeeded ? "" : (smsRes?.error || "SMS retry failed"),
+      idempotencyKey
+    });
+
+    await order.save();
+    emitNfcOrderUpdated(order);
+
+    return res.json({
+      success: succeeded,
+      message: succeeded
+        ? `Ready-for-Collection SMS resent successfully to Policy Holder.`
+        : `SMS retry failed: ${smsRes?.error || "Gateway error"}`,
+      order
+    });
+  } catch (err) {
+    console.error("POST /api/nfc-card/branch/retry-ready-sms error:", err);
+    return res.status(500).json({ error: err.message || "Failed to retry Ready-for-Collection SMS." });
+  }
+});
+
+/**
  * POST /api/nfc-card/branch/collect/:orderId
- * Branch records physical collection of the cards by Policyholder
+ * Stage 6: Branch records physical collection of the cards by Policyholder.
+ * CRITICAL SECURITY: Collection NEVER auto-activates NFC cards!
  */
 router.post("/branch/collect/:orderId", async (req, res) => {
   try {
@@ -764,19 +1325,28 @@ router.post("/branch/collect/:orderId", async (req, res) => {
     }
 
     const now = new Date();
+    const prevStatus = order.status || "Ready for Collection";
+    const branchContact = await resolveBranchContact(order.branch);
     order.status = "Collected";
+    order.stageCode = "COLLECTED";
+    if (branchContact.branchId) order.branchId = branchContact.branchId;
     order.collectionInfo = {
       collectedAt: now,
       collectedBy: collectedBy || order.policyHolderName || "Policy Holder",
-      notes: notes || "Cards handed over at branch"
+      confirmedByStaffId: staffId || "",
+      confirmedByStaffName: staffName || "Branch Staff",
+      notes: notes || "Cards handed over at branch (cards remain INACTIVE until Policy Holder OTP activation)"
     };
 
     order.statusHistory = order.statusHistory || [];
     order.statusHistory.push({
+      previousStatus: prevStatus,
       status: "Collected",
+      stageCode: "COLLECTED",
       timestamp: now,
       updatedBy: staffName || "Branch Staff",
-      note: `Cards collected by ${collectedBy || order.policyHolderName}. Handover verified by ${staffName || "Branch Staff"}.`
+      branchId: branchContact.branchId || order.branch,
+      note: `Cards collected by ${collectedBy || order.policyHolderName}. Handover verified by ${staffName || "Branch Staff"}. Cards remain INACTIVE until OTP activation.`
     });
 
     await order.save();
@@ -784,7 +1354,7 @@ router.post("/branch/collect/:orderId", async (req, res) => {
 
     return res.json({
       success: true,
-      message: `Card collection successfully recorded for order ${order.orderNumber}.`,
+      message: `Card collection recorded for order ${order.orderNumber}. Cards remain INACTIVE until Policy Holder OTP activation.`,
       order
     });
   } catch (err) {
@@ -1053,7 +1623,8 @@ router.get("/card/:cardId", async (req, res) => {
 
 /**
  * POST /api/nfc-card/request-assignment-otp
- * Generates secure OTP and sends it to Policy Holder's verified phone number
+ * Generates secure OTP and sends it to Policy Holder's REGISTERED mobile (SMS) AND email ONLY.
+ * Never sends OTP to the driver's phone or email.
  */
 router.post("/request-assignment-otp", async (req, res) => {
   try {
@@ -1068,98 +1639,299 @@ router.post("/request-assignment-otp", async (req, res) => {
       return res.status(404).json({ error: "Card not found or unauthorized." });
     }
 
-    // Auto-expire card if current assignment finished
     await autoExpireCardIfNeeded(card);
 
-    if (card.status !== "Available" && card.status !== "Expired") {
+    if (card.status !== "Available" && card.status !== "Expired" && card.status !== "Inactive") {
       return res.status(400).json({
-        error: `Card cannot receive a new assignment right now. Current status is ${card.status}.`
+        error: `Card cannot receive a new activation right now. Current status is ${card.status}.`
       });
     }
 
-    // Fetch verified policyholder user
-    const user = await User.findOne({ nic: cleanNic });
-    const userPhone = user ? (user.mobile || user.phone) : null;
-    if (!user || !userPhone) {
-      return res.status(400).json({
-        error: "Policyholder has no verified mobile number registered for OTP delivery."
-      });
-    }
-
-    const norm = normalizeSriLankanPhone(userPhone);
-    if (!norm.isValid) {
-      return res.status(400).json({ error: norm.error || "Invalid policyholder phone format." });
-    }
-
-    // Rate limiting: check recent OTP request within 45 seconds
-    const recentOtp = await OtpVerification.findOne({
+    const result = await dispatchPolicyHolderActivationOtp({
       policyHolderNic: cleanNic,
       purpose: "NFC_CARD_ASSIGNMENT",
+      driverType: "Optional",
       cardId: card.cardId,
-      createdAt: { $gte: new Date(Date.now() - 45 * 1000) }
+      targetLabel: card.cardId
     });
 
-    if (recentOtp) {
-      return res.status(429).json({
-        error: "An OTP was recently sent. Please wait 45 seconds before requesting a new code."
-      });
-    }
+    card.activationStatus = "PENDING_VERIFICATION";
+    await card.save();
 
-    // Generate cryptographically secure 6-digit OTP
-    const otp = crypto.randomInt(100000, 1000000).toString();
-    const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
-
-    // Remove any older unverified OTPs for this card
-    await OtpVerification.deleteMany({
-      policyHolderNic: cleanNic,
-      purpose: "NFC_CARD_ASSIGNMENT",
-      cardId: card.cardId
-    });
-
-    // Save new OTP record (auto-expires in 10 minutes via TTL index)
-    await OtpVerification.create({
-      policyHolderNic: cleanNic,
-      phoneNumber: norm.normalized,
-      purpose: "NFC_CARD_ASSIGNMENT",
-      cardId: card.cardId,
-      otpHash,
-      attempts: 0,
-      maxAttempts: 5,
-      isVerified: false
-    });
-
-    const userDisplayName = user.fullName || `${user.firstName || ""} ${user.lastName || ""}`.trim() || "Policyholder";
-
-    // Send SMS via TextBee to Policy Holder
-    const smsMessage = `[SANASA NFC GATEWAY]\nDear ${userDisplayName},\nYour security OTP to authorize temporary driver assignment on NFC Card ${card.cardId} is: ${otp}\nThis code is valid for 10 minutes. Do not share it with anyone.\nHotline: 0725 575 575`;
-
-    const smsRes = await sendSms({
-      phone: norm.normalized,
-      message: smsMessage,
-      recipientType: "PolicyHolder",
-      recipientName: userDisplayName,
-      eventType: "nfc_assignment_otp",
-      idempotencyKey: `nfc_otp_${cleanNic}_${card.cardId}_${Date.now()}`
-    });
-
-    const maskedPhone = userPhone.replace(/(\d{3})\d+(\d{3})/, "$1****$2");
+    const deliveryParts = [];
+    if (result.smsDelivered) deliveryParts.push(`SMS (${result.phoneMasked})`);
+    if (result.emailDelivered) deliveryParts.push(`Email (${result.emailMasked})`);
 
     return res.json({
       success: true,
-      message: `OTP sent to your verified phone (${maskedPhone}).`,
-      phoneMasked: maskedPhone,
-      smsDelivered: Boolean(smsRes?.success)
+      message:
+        deliveryParts.length > 0
+          ? `Security OTP sent to Policy Holder via ${deliveryParts.join(" & ")}.`
+          : "OTP generated, but delivery failed on both channels. Please verify your registered phone/email and retry.",
+      phoneMasked: result.phoneMasked,
+      maskedPhone: result.phoneMasked,
+      emailMasked: result.emailMasked,
+      smsDelivered: result.smsDelivered,
+      emailDelivered: result.emailDelivered,
+      smsError: result.smsError,
+      emailError: result.emailError,
+      expiresAt: result.expiresAt
     });
   } catch (err) {
-    console.error("POST /api/nfc-card/request-assignment-otp error:", err);
-    return res.status(500).json({ error: err.message || "Failed to generate assignment OTP." });
+    console.error("POST /api/nfc-card/request-assignment-otp error:", err.message);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to generate activation OTP." });
+  }
+});
+
+/**
+ * POST /api/nfc-card/request-activation-otp
+ * Unified OTP trigger for BOTH Optional NFC Cards (cardId) and Permanent Drivers (registrationId).
+ * Sends OTP to Policy Holder's REGISTERED SMS & Email ONLY.
+ */
+router.post("/request-activation-otp", async (req, res) => {
+  try {
+    const { policyHolderNic, driverType, cardId, registrationId } = req.body;
+    if (!policyHolderNic) {
+      return res.status(400).json({ error: "policyHolderNic is required." });
+    }
+    const cleanNic = String(policyHolderNic).trim().toUpperCase();
+
+    if (driverType === "Permanent" || registrationId) {
+      if (!registrationId) {
+        return res.status(400).json({ error: "registrationId is required for Permanent Driver activation." });
+      }
+      const reg = await ThirdPartyRegistration.findOne({ _id: registrationId, policyHolderNic: cleanNic });
+      if (!reg) {
+        return res.status(404).json({ error: "Permanent driver registration not found or unauthorized." });
+      }
+      if (reg.status !== "Approved" && reg.status !== "Scheduled") {
+        return res.status(400).json({
+          error: `Permanent driver pass must be Branch Approved before activation. Current status: ${reg.status}`
+        });
+      }
+      if (reg.secureAccess?.isRevoked) {
+        return res.status(400).json({ error: "Cannot activate a revoked driver pass." });
+      }
+
+      const result = await dispatchPolicyHolderActivationOtp({
+        policyHolderNic: cleanNic,
+        purpose: "PERMANENT_DRIVER_ACTIVATION",
+        driverType: "Permanent",
+        registrationId: String(reg._id),
+        targetLabel: `${reg.requestReference} (${reg.driverDetails?.fullName || "Driver"})`
+      });
+
+      reg.activation = {
+        ...(reg.activation?.toObject ? reg.activation.toObject() : reg.activation || {}),
+        status: "PENDING_VERIFICATION"
+      };
+      await reg.save();
+      emitThirdPartyRequestUpdated(reg);
+
+      const deliveryParts = [];
+      if (result.smsDelivered) deliveryParts.push(`SMS (${result.phoneMasked})`);
+      if (result.emailDelivered) deliveryParts.push(`Email (${result.emailMasked})`);
+
+      return res.json({
+        success: true,
+        message:
+          deliveryParts.length > 0
+            ? `Security OTP sent to Policy Holder via ${deliveryParts.join(" & ")}.`
+            : "OTP generated, but delivery failed on both channels. Please verify your registered contact details and retry.",
+        phoneMasked: result.phoneMasked,
+        emailMasked: result.emailMasked,
+        smsDelivered: result.smsDelivered,
+        emailDelivered: result.emailDelivered,
+        smsError: result.smsError,
+        emailError: result.emailError,
+        expiresAt: result.expiresAt
+      });
+    }
+
+    // Optional NFC Card flow
+    if (!cardId) {
+      return res.status(400).json({ error: "cardId or registrationId is required." });
+    }
+    const card = await NfcCard.findOne({ cardId: String(cardId).trim(), policyHolderNic: cleanNic });
+    if (!card) {
+      return res.status(404).json({ error: "NFC card not found or unauthorized." });
+    }
+    await autoExpireCardIfNeeded(card);
+
+    const result = await dispatchPolicyHolderActivationOtp({
+      policyHolderNic: cleanNic,
+      purpose: "NFC_CARD_ASSIGNMENT",
+      driverType: "Optional",
+      cardId: card.cardId,
+      targetLabel: card.cardId
+    });
+
+    card.activationStatus = "PENDING_VERIFICATION";
+    await card.save();
+
+    const deliveryParts = [];
+    if (result.smsDelivered) deliveryParts.push(`SMS (${result.phoneMasked})`);
+    if (result.emailDelivered) deliveryParts.push(`Email (${result.emailMasked})`);
+
+    return res.json({
+      success: true,
+      message:
+        deliveryParts.length > 0
+          ? `Security OTP sent to Policy Holder via ${deliveryParts.join(" & ")}.`
+          : "OTP generated, but delivery failed on both channels. Please verify your registered contact details and retry.",
+      phoneMasked: result.phoneMasked,
+      emailMasked: result.emailMasked,
+      smsDelivered: result.smsDelivered,
+      emailDelivered: result.emailDelivered,
+      smsError: result.smsError,
+      emailError: result.emailError,
+      expiresAt: result.expiresAt
+    });
+  } catch (err) {
+    console.error("POST /api/nfc-card/request-activation-otp error:", err.message);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to generate activation OTP." });
+  }
+});
+
+/**
+ * POST /api/nfc-card/activate-permanent-driver
+ * Verifies Policy Holder OTP (SMS/Email) and activates a Permanent Driver's NFC card pass
+ */
+router.post("/activate-permanent-driver", async (req, res) => {
+  try {
+    const { registrationId, policyHolderNic, otp } = req.body;
+    if (!registrationId || !policyHolderNic || !otp) {
+      return res.status(400).json({ error: "registrationId, policyHolderNic, and otp are required." });
+    }
+
+    const cleanNic = String(policyHolderNic).trim().toUpperCase();
+    const reg = await ThirdPartyRegistration.findOne({ _id: registrationId, policyHolderNic: cleanNic });
+    if (!reg) {
+      return res.status(404).json({ error: "Permanent driver registration not found or unauthorized." });
+    }
+    if (reg.secureAccess?.isRevoked || reg.status === "Terminated") {
+      return res.status(400).json({ error: "Cannot activate a revoked or terminated driver pass." });
+    }
+
+    const otpRecord = await verifyPolicyHolderActivationOtp({
+      policyHolderNic: cleanNic,
+      purpose: "PERMANENT_DRIVER_ACTIVATION",
+      registrationId: String(reg._id),
+      otp
+    });
+
+    const now = new Date();
+    reg.activation = {
+      status: "ACTIVE",
+      activatedAt: now,
+      activatedBy: cleanNic,
+      otpVerifiedAt: now,
+      otpVerificationId: otpRecord._id,
+      deactivatedAt: null,
+      deactivatedBy: "",
+      deactivationReason: "",
+      history: [
+        ...((reg.activation && reg.activation.history) || []),
+        {
+          action: "ACTIVATED",
+          timestamp: now,
+          performedBy: cleanNic,
+          note: "Permanent driver NFC card activated after Policy Holder SMS/Email OTP verification."
+        }
+      ]
+    };
+
+    await reg.save();
+    emitThirdPartyRequestUpdated(reg);
+
+    return res.json({
+      success: true,
+      message: `Permanent Driver NFC pass ${reg.requestReference} is now ACTIVE.`,
+      request: reg
+    });
+  } catch (err) {
+    console.error("POST /api/nfc-card/activate-permanent-driver error:", err.message);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to activate permanent driver pass." });
+  }
+});
+
+/**
+ * POST /api/nfc-card/deactivate-permanent-driver/:registrationId
+ * Deactivates a Permanent Driver's NFC card pass immediately (requires fresh OTP to reactivate)
+ */
+router.post("/deactivate-permanent-driver/:registrationId", async (req, res) => {
+  try {
+    const { registrationId } = req.params;
+    const { policyHolderNic, reason } = req.body;
+    if (!policyHolderNic) {
+      return res.status(400).json({ error: "policyHolderNic is required." });
+    }
+
+    const cleanNic = String(policyHolderNic).trim().toUpperCase();
+    const reg = await ThirdPartyRegistration.findOne({ _id: registrationId, policyHolderNic: cleanNic });
+    if (!reg) {
+      return res.status(404).json({ error: "Permanent driver registration not found or unauthorized." });
+    }
+
+    const now = new Date();
+    reg.activation = {
+      ...(reg.activation?.toObject ? reg.activation.toObject() : reg.activation || {}),
+      status: "DEACTIVATED",
+      deactivatedAt: now,
+      deactivatedBy: cleanNic,
+      deactivationReason: reason || "Deactivated by Policy Holder",
+      history: [
+        ...((reg.activation && reg.activation.history) || []),
+        {
+          action: "DEACTIVATED",
+          timestamp: now,
+          performedBy: cleanNic,
+          note: reason || "Permanent driver NFC card deactivated by Policy Holder."
+        }
+      ]
+    };
+
+    await reg.save();
+    emitThirdPartyRequestUpdated(reg);
+
+    return res.json({
+      success: true,
+      message: `Permanent Driver NFC pass ${reg.requestReference} has been deactivated.`,
+      request: reg
+    });
+  } catch (err) {
+    console.error("POST /api/nfc-card/deactivate-permanent-driver error:", err.message);
+    return res.status(500).json({ error: err.message || "Failed to deactivate permanent driver pass." });
+  }
+});
+
+/**
+ * GET /api/nfc-card/otp-history
+ * Returns masked OTP verification audit trail for Policy Holder (never exposes OTP hashes or codes)
+ */
+router.get("/otp-history", async (req, res) => {
+  try {
+    const nic = req.query.nic || req.query.policyHolderNic || req.headers["x-policy-holder-nic"];
+    if (!nic) {
+      return res.status(400).json({ error: "policyHolderNic is required." });
+    }
+    const cleanNic = String(nic).trim().toUpperCase();
+    const records = await OtpVerification.find({ policyHolderNic: cleanNic })
+      .select("-otpHash")
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    return res.json({ success: true, history: records });
+  } catch (err) {
+    console.error("GET /api/nfc-card/otp-history error:", err.message);
+    return res.status(500).json({ error: "Failed to fetch OTP verification history." });
   }
 });
 
 /**
  * POST /api/nfc-card/assign-driver
- * Validates Policy Holder OTP, assigns temporary driver to physical card, immediately activates.
- * NO BRANCH APPROVAL REQUIRED!
+ * Validates Policy Holder OTP, assigns Optional/Temporary driver to physical card,
+ * computes authoritative backend access duration, and activates card.
  */
 router.post("/assign-driver", async (req, res) => {
   try {
@@ -1179,9 +1951,9 @@ router.post("/assign-driver", async (req, res) => {
       reason
     } = req.body;
 
-    if (!cardId || !policyHolderNic || !otp || !driverName || !driverPhone || !vehiclePlate || !startDate || !endDate) {
+    if (!cardId || !policyHolderNic || !otp || !driverName || !driverPhone || !vehiclePlate) {
       return res.status(400).json({
-        error: "cardId, policyHolderNic, otp, driverName, driverPhone, vehiclePlate, startDate, and endDate are required."
+        error: "cardId, policyHolderNic, otp, driverName, driverPhone, and vehiclePlate are required."
       });
     }
 
@@ -1195,49 +1967,27 @@ router.post("/assign-driver", async (req, res) => {
     }
 
     await autoExpireCardIfNeeded(card);
-    if (card.status !== "Available" && card.status !== "Expired") {
+    if (card.status !== "Available" && card.status !== "Expired" && card.status !== "Inactive") {
       return res.status(400).json({
-        error: `Card is currently in status "${card.status}". Only Available cards can be assigned a new driver.`
+        error: `Card is currently in status "${card.status}". Only Available, Inactive, or Expired cards can be activated for a new driver.`
       });
     }
 
-    // 2. Validate Policy Holder OTP
-    const otpHash = crypto.createHash("sha256").update(String(otp).trim()).digest("hex");
-    const otpRecord = await OtpVerification.findOne({
+    // 2. Validate Policy Holder OTP (strict expiry, attempts, single-use, audit trail preserved)
+    const otpRecord = await verifyPolicyHolderActivationOtp({
       policyHolderNic: cleanNic,
       purpose: "NFC_CARD_ASSIGNMENT",
-      cardId: card.cardId
+      cardId: card.cardId,
+      otp
     });
 
-    if (!otpRecord) {
-      return res.status(400).json({ error: "No active OTP request found. Please request a new verification code." });
-    }
-
-    if (otpRecord.attempts >= otpRecord.maxAttempts) {
-      return res.status(400).json({ error: "Maximum OTP attempts exceeded. Please request a new code." });
-    }
-
-    if (otpRecord.otpHash !== otpHash) {
-      otpRecord.attempts += 1;
-      await otpRecord.save();
-      return res.status(400).json({
-        error: `Invalid OTP code. ${otpRecord.maxAttempts - otpRecord.attempts} attempts remaining.`
-      });
-    }
-
-    // Mark OTP as used and delete to prevent reuse
-    await OtpVerification.deleteOne({ _id: otpRecord._id });
-
-    // 3. Validate Dates
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-      return res.status(400).json({ error: "Invalid start or end date format." });
-    }
-
-    if (end <= start) {
-      return res.status(400).json({ error: "End date/time must be later than start date/time." });
-    }
+    // 3. Authoritatively compute/validate Optional Driver access duration on the backend
+    // Access duration begins ONLY now after OTP verification!
+    const { start, end, normalizedDurationType } = resolveOptionalAccessDates({
+      durationType: durationType || "1 Week",
+      startDate,
+      endDate
+    });
 
     // 4. Validate Vehicle Ownership & Approval
     const user = await User.findOne({ nic: cleanNic });
@@ -1266,7 +2016,7 @@ router.post("/assign-driver", async (req, res) => {
     }
 
     // 6. Preserve the physical NFC card's encoded token so tapping the physical card
-    // immediately opens the newly assigned temporary driver's portal without re-encoding the card!
+    // immediately opens the newly activated driver's portal without re-encoding the card!
     const assignmentId = `ASG-${Date.now().toString().slice(-6)}${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
     const rawToken = card.currentAssignment?.rawToken || crypto.randomBytes(32).toString("hex");
     const tokenHash = card.currentAssignment?.tokenHash || crypto.createHash("sha256").update(rawToken).digest("hex");
@@ -1278,8 +2028,8 @@ router.post("/assign-driver", async (req, res) => {
     const isAlreadyStarted = now >= start;
     const initialStatus = isAlreadyStarted ? "Active" : "Scheduled";
 
-    // 7. If card had prior assignment, archive it into assignmentHistory
-    if (card.currentAssignment?.assignmentId) {
+    // 7. If card had prior assignment, archive it into assignmentHistory (avoid duplicating already-archived Expired record)
+    if (card.currentAssignment?.assignmentId && card.currentAssignment.status !== "Expired") {
       card.assignmentHistory = card.assignmentHistory || [];
       card.assignmentHistory.push({
         assignmentId: card.currentAssignment.assignmentId,
@@ -1304,8 +2054,11 @@ router.post("/assign-driver", async (req, res) => {
       });
     }
 
-    // 8. Update Physical Card with New Assignment
+    // 8. Update Physical Card with OTP-Verified Activation
     card.status = initialStatus;
+    card.activationStatus = "ACTIVE";
+    card.activatedAt = now;
+    card.activatedBy = cleanNic;
     card.currentAssignment = {
       assignmentId,
       driverName: String(driverName).trim(),
@@ -1318,18 +2071,32 @@ router.post("/assign-driver", async (req, res) => {
       vehicleModel: [matchedVehicle.company, matchedVehicle.model].filter(Boolean).join(" ") || "Vehicle",
       startDate: start,
       endDate: end,
-      durationType: durationType || "Custom",
+      durationType: normalizedDurationType,
       reason: reason || "Temporary driver authorization",
       status: initialStatus,
       isBlocked: false,
       blockedAt: null,
       blockedReason: "",
+      expiryAlertSent: false,
+      otpVerifiedAt: now,
       tokenHash,
       rawToken,
       accessUrl,
       assignedAt: now,
       assignedBy: cleanNic
     };
+
+    card.activationHistory = card.activationHistory || [];
+    card.activationHistory.push({
+      action: "ACTIVATED",
+      assignmentId,
+      driverName: String(driverName).trim(),
+      vehiclePlate: cleanPlate,
+      performedBy: cleanNic,
+      otpVerificationId: otpRecord._id,
+      timestamp: now,
+      note: `Activated with duration ${normalizedDurationType} (${start.toISOString()} to ${end.toISOString()})`
+    });
 
     card.lastActivity = now;
     await card.save();
@@ -1525,8 +2292,22 @@ router.post("/terminate-assignment/:cardId", async (req, res) => {
     card.assignmentHistory = card.assignmentHistory || [];
     card.assignmentHistory.push(terminatedAsg);
 
-    // Free physical card record for reassignment!
+    // Free physical card record for reassignment, and set strictly INACTIVE until fresh OTP activation!
     card.status = "Available";
+    card.activationStatus = "DEACTIVATED";
+    card.deactivatedAt = now;
+    card.deactivatedBy = String(policyHolderNic || "PolicyHolder");
+    card.deactivationReason = reason || "Terminated by policyholder";
+    card.activationHistory = card.activationHistory || [];
+    card.activationHistory.push({
+      action: "DEACTIVATED",
+      assignmentId: terminatedAsg.assignmentId,
+      driverName: terminatedAsg.driverName,
+      vehiclePlate: terminatedAsg.vehiclePlate,
+      performedBy: String(policyHolderNic || "PolicyHolder"),
+      timestamp: now,
+      note: reason || "Assignment terminated by Policy Holder"
+    });
     card.currentAssignment = {
       assignmentId: "",
       driverName: "",

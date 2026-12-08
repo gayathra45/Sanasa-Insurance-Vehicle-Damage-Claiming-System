@@ -132,6 +132,14 @@ interface RegistrationRequest {
     handedOverBy?: string;
     handoverNotes?: string;
   };
+  activation?: {
+    status?: "INACTIVE" | "PENDING_VERIFICATION" | "ACTIVE" | "EXPIRED" | "DEACTIVATED" | "REVOKED";
+    activatedAt?: string;
+    activatedBy?: string;
+    otpVerifiedAt?: string;
+    deactivatedAt?: string;
+    deactivationReason?: string;
+  };
   createdAt: string;
 }
 
@@ -316,21 +324,56 @@ export default function ThirdPartyPage() {
   const [assignDriverAddress, setAssignDriverAddress] = useState("");
   const [assignDriverNic, setAssignDriverNic] = useState("");
   const [assignPlate, setAssignPlate] = useState("");
-  const [assignDurationPreset, setAssignDurationPreset] = useState("7 Days");
-  const [assignStartDate, setAssignStartDate] = useState(() => new Date().toISOString().slice(0, 16));
+  const [assignDurationPreset, setAssignDurationPreset] = useState("1 Week");
+  const [assignStartDate, setAssignStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [assignEndDate, setAssignEndDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
-    return d.toISOString().slice(0, 16);
+    return d.toISOString().slice(0, 10);
   });
 
-  // Policyholder OTP State
+  // Custom Duration Calendar Popup Modal
+  const [customDurationModalOpen, setCustomDurationModalOpen] = useState(false);
+  const [customFromDate, setCustomFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customToDate, setCustomToDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customDurationError, setCustomDurationError] = useState("");
+
+  // Policyholder OTP State (Dual-Channel SMS + Email)
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [otpSending, setOtpSending] = useState(false);
+  const [otpChannelInfo, setOtpChannelInfo] = useState<{
+    phoneMasked?: string;
+    emailMasked?: string;
+    smsDelivered?: boolean;
+    emailDelivered?: boolean;
+    smsError?: string | null;
+    emailError?: string | null;
+  } | null>(null);
   const [assignSubmitting, setAssignSubmitting] = useState(false);
   const [assignError, setAssignError] = useState("");
   const [assignSuccess, setAssignSuccess] = useState("");
+
+  // Permanent Driver NFC OTP Activation Modal State
+  const [permOtpModalReq, setPermOtpModalReq] = useState<RegistrationRequest | null>(null);
+  const [permOtpSent, setPermOtpSent] = useState(false);
+  const [permOtpCode, setPermOtpCode] = useState("");
+  const [permOtpSending, setPermOtpSending] = useState(false);
+  const [permOtpSubmitting, setPermOtpSubmitting] = useState(false);
+  const [permOtpError, setPermOtpError] = useState("");
+  const [permOtpSuccess, setPermOtpSuccess] = useState("");
+  const [permOtpChannelInfo, setPermOtpChannelInfo] = useState<{
+    phoneMasked?: string;
+    emailMasked?: string;
+    smsDelivered?: boolean;
+    emailDelivered?: boolean;
+    smsError?: string | null;
+    emailError?: string | null;
+  } | null>(null);
 
   // NFC History / Logs Modal
   const [historyCard, setHistoryCard] = useState<NfcCard | null>(null);
@@ -514,21 +557,52 @@ export default function ThirdPartyPage() {
     }
   };
 
-  // Handle NFC Duration calculation
+  // Handle NFC Optional Driver Duration calculation (1-4 Weeks + Custom Date Range Popup)
   const handleNfcDurationPresetChange = (type: string) => {
+    if (type === "Custom") {
+      setCustomFromDate(assignStartDate ? assignStartDate.slice(0, 10) : new Date().toISOString().slice(0, 10));
+      setCustomToDate(
+        assignEndDate
+          ? assignEndDate.slice(0, 10)
+          : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      );
+      setCustomDurationError("");
+      setCustomDurationModalOpen(true);
+      return;
+    }
     setAssignDurationPreset(type);
     const start = new Date();
-    setAssignStartDate(start.toISOString().slice(0, 16));
+    setAssignStartDate(start.toISOString().slice(0, 10));
     let days = 7;
-    if (type === "1 Day") days = 1;
-    else if (type === "2 Days") days = 2;
-    else if (type === "7 Days") days = 7;
-    else if (type === "10 Days") days = 10;
-    if (type !== "Custom") {
-      const end = new Date();
-      end.setDate(end.getDate() + days);
-      setAssignEndDate(end.toISOString().slice(0, 16));
+    if (type === "1 Week" || type === "7 Days") days = 7;
+    else if (type === "2 Weeks") days = 14;
+    else if (type === "3 Weeks") days = 21;
+    else if (type === "4 Weeks") days = 28;
+    const end = new Date();
+    end.setDate(end.getDate() + days);
+    setAssignEndDate(end.toISOString().slice(0, 10));
+  };
+
+  const handleConfirmCustomDuration = () => {
+    setCustomDurationError("");
+    if (!customFromDate || !customToDate) {
+      setCustomDurationError("Please select both From Date and To Date.");
+      return;
     }
+    const fromD = new Date(customFromDate);
+    const toD = new Date(customToDate);
+    if (isNaN(fromD.getTime()) || isNaN(toD.getTime())) {
+      setCustomDurationError("Invalid date selection.");
+      return;
+    }
+    if (toD < fromD) {
+      setCustomDurationError("End date (To Date) cannot be earlier than Start date (From Date).");
+      return;
+    }
+    setAssignDurationPreset("Custom");
+    setAssignStartDate(customFromDate);
+    setAssignEndDate(customToDate);
+    setCustomDurationModalOpen(false);
   };
 
   // Handle Renew Duration calculation
@@ -844,7 +918,7 @@ export default function ThirdPartyPage() {
     }
   };
 
-  // NFC Card Assignment + Policyholder OTP
+  // NFC Card Assignment + Policyholder Dual-Channel OTP (SMS + Email)
   const handleOpenAssignModal = (card: NfcCard) => {
     setSelectedCardForAssign(card);
     setAssignDriverName("");
@@ -854,17 +928,23 @@ export default function ThirdPartyPage() {
     if (eligibleVehicles.length > 0) {
       setAssignPlate(eligibleVehicles[0].numberPlate);
     }
-    handleNfcDurationPresetChange("7 Days");
+    handleNfcDurationPresetChange("1 Week");
     setOtpSent(false);
     setOtpCode("");
+    setOtpChannelInfo(null);
     setAssignError("");
     setAssignSuccess("");
     setAssignModalOpen(true);
   };
 
   const handleSendAssignmentOtp = async () => {
+    if (!selectedCardForAssign) return;
     if (!assignDriverName || !assignDriverPhone || !assignPlate) {
       setAssignError("Please provide driver name, phone number, and select a covered vehicle first.");
+      return;
+    }
+    if (assignDurationPreset === "Custom" && (!assignStartDate || !assignEndDate || new Date(assignEndDate) < new Date(assignStartDate))) {
+      setAssignError("Please select a valid Custom Date Range (To Date cannot be earlier than From Date).");
       return;
     }
     setOtpSending(true);
@@ -873,14 +953,25 @@ export default function ThirdPartyPage() {
       const res = await fetch(`${API_URL}/nfc-card/request-assignment-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ policyHolderNic: currentUser.nic })
+        body: JSON.stringify({
+          policyHolderNic: currentUser.nic,
+          cardId: selectedCardForAssign.cardId
+        })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send OTP.");
       setOtpSent(true);
+      setOtpChannelInfo({
+        phoneMasked: data.phoneMasked || data.maskedPhone,
+        emailMasked: data.emailMasked,
+        smsDelivered: data.smsDelivered,
+        emailDelivered: data.emailDelivered,
+        smsError: data.smsError,
+        emailError: data.emailError
+      });
       setBannerAlert({
-        type: "success",
-        message: `OTP sent to your verified phone number (${data.maskedPhone || currentUser.mobile}).`
+        type: data.smsDelivered || data.emailDelivered ? "success" : "info",
+        message: data.message || "Security OTP dispatched to Policy Holder's registered SMS & Email."
       });
     } catch (err: any) {
       setAssignError(err.message || "Failed to dispatch verification OTP.");
@@ -892,7 +983,7 @@ export default function ThirdPartyPage() {
   const handleConfirmAssignDriver = async () => {
     if (!selectedCardForAssign) return;
     if (!otpCode || otpCode.trim().length !== 6) {
-      setAssignError("Please enter the 6-digit verification OTP received on your phone.");
+      setAssignError("Please enter the 6-digit verification OTP sent to your registered SMS & Email.");
       return;
     }
     setAssignSubmitting(true);
@@ -905,36 +996,133 @@ export default function ThirdPartyPage() {
           policyHolderNic: currentUser.nic,
           cardId: selectedCardForAssign.cardId,
           otp: otpCode.trim(),
-          driverDetails: {
-            fullName: assignDriverName.trim(),
-            phoneNumber: assignDriverPhone.trim(),
-            residentialAddress: assignDriverAddress.trim(),
-            nicNumber: assignDriverNic.trim()
-          },
+          driverName: assignDriverName.trim(),
+          driverPhone: assignDriverPhone.trim(),
+          driverAddress: assignDriverAddress.trim(),
+          driverNic: assignDriverNic.trim(),
           vehiclePlate: assignPlate,
-          duration: {
-            durationType: assignDurationPreset,
-            startDate: assignStartDate,
-            endDate: assignEndDate
-          }
+          durationType: assignDurationPreset,
+          startDate: assignStartDate,
+          endDate: assignEndDate
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Assignment verification failed.");
 
-      setAssignSuccess("Temporary driver assigned and activated immediately! No branch approval required.");
+      setAssignSuccess("Driver registered and NFC card activated successfully! Access duration has started.");
       setTimeout(() => {
         setAssignModalOpen(false);
         setSelectedCardForAssign(null);
         setOtpSent(false);
         setOtpCode("");
+        setOtpChannelInfo(null);
         setAssignSuccess("");
         loadNfcCards(currentUser.nic);
       }, 1500);
     } catch (err: any) {
-      setAssignError(err.message || "Failed to complete driver assignment.");
+      setAssignError(err.message || "Failed to complete driver activation.");
     } finally {
       setAssignSubmitting(false);
+    }
+  };
+
+  // Permanent Driver NFC OTP Activation (Policy Holder SMS + Email)
+  const handleOpenPermOtpModal = (req: RegistrationRequest) => {
+    setPermOtpModalReq(req);
+    setPermOtpSent(false);
+    setPermOtpCode("");
+    setPermOtpError("");
+    setPermOtpSuccess("");
+    setPermOtpChannelInfo(null);
+  };
+
+  const handleSendPermActivationOtp = async () => {
+    if (!permOtpModalReq || !currentUser) return;
+    setPermOtpSending(true);
+    setPermOtpError("");
+    try {
+      const res = await fetch(`${API_URL}/nfc-card/request-activation-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          policyHolderNic: currentUser.nic,
+          driverType: "Permanent",
+          registrationId: permOtpModalReq._id
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to send activation OTP.");
+      setPermOtpSent(true);
+      setPermOtpChannelInfo({
+        phoneMasked: data.phoneMasked,
+        emailMasked: data.emailMasked,
+        smsDelivered: data.smsDelivered,
+        emailDelivered: data.emailDelivered,
+        smsError: data.smsError,
+        emailError: data.emailError
+      });
+    } catch (err: any) {
+      setPermOtpError(err.message || "Failed to send activation OTP.");
+    } finally {
+      setPermOtpSending(false);
+    }
+  };
+
+  const handleConfirmPermActivation = async () => {
+    if (!permOtpModalReq || !currentUser) return;
+    if (!permOtpCode || permOtpCode.trim().length !== 6) {
+      setPermOtpError("Please enter the 6-digit OTP sent to your registered SMS & Email.");
+      return;
+    }
+    setPermOtpSubmitting(true);
+    setPermOtpError("");
+    try {
+      const res = await fetch(`${API_URL}/nfc-card/activate-permanent-driver`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          policyHolderNic: currentUser.nic,
+          registrationId: permOtpModalReq._id,
+          otp: permOtpCode.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "OTP verification failed.");
+      setPermOtpSuccess("Permanent Driver NFC card is now ACTIVE!");
+      if (data.request && selectedDriverDetail?._id === permOtpModalReq._id) {
+        setSelectedDriverDetail(data.request);
+      }
+      setTimeout(() => {
+        setPermOtpModalReq(null);
+        loadMyRequests(currentUser.nic);
+      }, 1300);
+    } catch (err: any) {
+      setPermOtpError(err.message || "Failed to activate permanent driver card.");
+    } finally {
+      setPermOtpSubmitting(false);
+    }
+  };
+
+  const handleDeactivatePermanent = async (req: RegistrationRequest) => {
+    if (!currentUser) return;
+    if (!window.confirm(`Deactivate NFC card access for ${req.driverDetails.fullName}? Fresh Policy Holder OTP verification will be required to reactivate.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`${API_URL}/nfc-card/deactivate-permanent-driver/${req._id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ policyHolderNic: currentUser.nic })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to deactivate NFC card.");
+      if (data.request && selectedDriverDetail?._id === req._id) {
+        setSelectedDriverDetail(data.request);
+      }
+      setBannerAlert({ type: "info", message: data.message || "Permanent driver NFC card deactivated." });
+      loadMyRequests(currentUser.nic);
+    } catch (err: any) {
+      setBannerAlert({ type: "error", message: err.message || "Failed to deactivate NFC card." });
     }
   };
 
@@ -2089,6 +2277,34 @@ export default function ThirdPartyPage() {
                             >
                               <HugeiconsIcon icon={Clock01Icon} className="w-4 h-4" />
                               <span>Renew Duration</span>
+                            </button>
+                          )}
+
+                          {/* Permanent Driver NFC Activation / Deactivation Controls (Policy Holder OTP) */}
+                          {selectedDriverDetail.status === "Approved" &&
+                            selectedDriverDetail.activation?.status &&
+                            selectedDriverDetail.activation.status !== "ACTIVE" && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPermOtpModal(selectedDriverDetail)}
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 rounded-xl transition-all cursor-pointer shadow-xs border-none active:scale-95"
+                              title="Verify Policy Holder OTP (SMS & Email) to activate NFC card"
+                            >
+                              <HugeiconsIcon icon={Shield01Icon} className="w-4 h-4" />
+                              <span>Activate NFC Card (OTP)</span>
+                            </button>
+                          )}
+
+                          {selectedDriverDetail.status === "Approved" &&
+                            selectedDriverDetail.activation?.status === "ACTIVE" && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeactivatePermanent(selectedDriverDetail)}
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 px-3.5 py-2 rounded-xl transition-all cursor-pointer shadow-xs active:scale-95"
+                              title="Deactivate NFC card access (requires fresh OTP to reactivate)"
+                            >
+                              <HugeiconsIcon icon={Cancel01Icon} className="w-4 h-4" />
+                              <span>Deactivate NFC</span>
                             </button>
                           )}
 
@@ -4043,11 +4259,12 @@ export default function ThirdPartyPage() {
                   const isCollected = order.status === "Collected";
                   const isPaid = order.payment?.status === "Paid";
                   const steps = [
-                    { key: "Request Submitted", label: "Request Submitted", sub: "Order Placed" },
-                    { key: "Approved", label: "Branch Approved", sub: "Auto Verified" },
-                    { key: "Processing", label: "NFC Encoding", sub: "Writing Tag" },
-                    { key: "Ready for Collection", label: "Ready for Pickup", sub: "At Branch Desk" },
-                    { key: "Collected", label: "Handed Over", sub: "Cards Received" }
+                    { key: "Request Submitted", label: "Order Placed", sub: "Submitted" },
+                    { key: "Approved", label: "Branch Received", sub: "Verified" },
+                    { key: "Processing", label: "Processing", sub: "In Queue" },
+                    { key: "NFC Card Preparation", label: "NFC Prep", sub: "Encoding Tag" },
+                    { key: "Ready for Collection", label: "Ready", sub: "At Branch Desk" },
+                    { key: "Collected", label: "Collected", sub: "Handed Over" }
                   ];
                   const currentIdx = steps.findIndex((s) => s.key === order.status);
                   const allCardsEncoded =
@@ -4060,7 +4277,7 @@ export default function ThirdPartyPage() {
                       className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-4"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2.5 flex-wrap">
                           <span className="font-mono text-sm font-black text-[#102A43]">
                             {order.orderNumber}
                           </span>
@@ -4079,19 +4296,19 @@ export default function ThirdPartyPage() {
                         </span>
                       </div>
 
-                      {/* Status Stepper */}
+                      {/* 6-Stage Order Tracking Stepper */}
                       {!isRejected ? (
                         <div className="pt-2 pb-1">
                           <div className="flex items-start justify-between relative">
-                            <div className="absolute top-3.5 left-[10%] right-[10%] h-0.5 bg-slate-200 z-0" />
+                            <div className="absolute top-3.5 left-[8%] right-[8%] h-0.5 bg-slate-200 z-0" />
                             <div
-                              className="absolute top-3.5 left-[10%] h-0.5 bg-emerald-500 z-0 transition-all duration-300"
-                              style={{ width: `${(Math.max(0, currentIdx) / 4) * 80}%` }}
+                              className="absolute top-3.5 left-[8%] h-0.5 bg-emerald-500 z-0 transition-all duration-300"
+                              style={{ width: `${(Math.max(0, currentIdx) / 5) * 84}%` }}
                             />
                             {steps.map((st, i) => {
-                              const isEncodingDone = i === 2 && order.status === "Processing" && allCardsEncoded;
-                              const passed = currentIdx > i || isEncodingDone || (currentIdx === i && i === 4);
-                              const isCurrent = !isEncodingDone && order.status === st.key && i !== 4;
+                              const isEncodingDone = i === 3 && order.status === "NFC Card Preparation" && allCardsEncoded;
+                              const passed = currentIdx > i || isEncodingDone || (currentIdx === i && i === 5);
+                              const isCurrent = !isEncodingDone && order.status === st.key && i !== 5;
 
                               return (
                                 <div key={st.key} className="flex flex-col items-center flex-1 text-center relative z-10 px-1">
@@ -4498,78 +4715,110 @@ export default function ThirdPartyPage() {
                 </div>
               </div>
 
-              {/* Assignment Duration */}
+              {/* Assignment Duration (1-4 Weeks + Custom Calendar Modal) */}
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-800 mb-1.5">
-                  Temporary Duration
+                  Optional Driver Access Duration
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {["1 Day", "2 Days", "7 Days", "10 Days", "Custom"].map((type) => (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {[
+                    { value: "1 Week", sub: "7 Days" },
+                    { value: "2 Weeks", sub: "14 Days" },
+                    { value: "3 Weeks", sub: "21 Days" },
+                    { value: "4 Weeks", sub: "28 Days" },
+                    { value: "Custom", sub: "Pick Dates" }
+                  ].map((opt) => (
                     <button
-                      key={type}
+                      key={opt.value}
                       type="button"
-                      onClick={() => handleNfcDurationPresetChange(type)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                        assignDurationPreset === type
-                          ? "bg-emerald-600 text-white border-emerald-600"
+                      onClick={() => handleNfcDurationPresetChange(opt.value)}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border text-center ${
+                        assignDurationPreset === opt.value
+                          ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
                           : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                       }`}
                     >
-                      {type}
+                      <span className="block">{opt.value}</span>
+                      <span className={`text-[10px] font-medium block ${assignDurationPreset === opt.value ? "text-emerald-100" : "text-slate-400"}`}>
+                        {opt.sub}
+                      </span>
                     </button>
                   ))}
                 </div>
 
-                {assignDurationPreset === "Custom" && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 pt-3 border-t border-slate-100">
-                    <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-800 mb-1">
-                        Start Date & Time
-                      </label>
-                      <input
-                        type="datetime-local"
-                        value={assignStartDate}
-                        onChange={(e) => setAssignStartDate(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-900 font-medium focus:ring-2 focus:ring-emerald-500 shadow-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-800 mb-1">
-                        End Date & Time
-                      </label>
-                      <input
-                        type="datetime-local"
-                        value={assignEndDate}
-                        onChange={(e) => setAssignEndDate(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white text-slate-900 font-medium focus:ring-2 focus:ring-emerald-500 shadow-xs"
-                      />
-                    </div>
+                {/* Selected Duration Preview Banner */}
+                <div className="mt-2.5 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-bold text-emerald-900">Selected Duration: {assignDurationPreset}</span>
+                    <span className="text-[11px] text-emerald-700 block">
+                      {assignDurationPreset === "Custom"
+                        ? `${assignStartDate} to ${assignEndDate}`
+                        : `Starts immediately upon OTP activation (${assignStartDate} → ${assignEndDate})`}
+                    </span>
                   </div>
-                )}
+                  {assignDurationPreset === "Custom" && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomDurationModalOpen(true)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-[11px] font-bold hover:bg-emerald-100 cursor-pointer"
+                    >
+                      Change Dates
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {/* Policyholder OTP Section */}
+              {/* Policyholder Dual-Channel OTP Section (SMS + Email) */}
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <span className="font-bold text-slate-900 block">Policyholder Authorization OTP</span>
-                    <span className="text-[11px] text-slate-500">Sent to {currentUser?.mobile || "your phone"}</span>
+                    <span className="font-bold text-slate-900 block">Policy Holder OTP Verification (SMS + Email)</span>
+                    <span className="text-[11px] text-slate-500">
+                      Sent ONLY to Policy Holder&apos;s registered phone ({currentUser?.mobile || "on file"}) &amp; email ({currentUser?.email || "on file"})
+                    </span>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleSendAssignmentOtp}
                     disabled={otpSending}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer border-none disabled:opacity-50"
+                    className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer border-none disabled:opacity-50 whitespace-nowrap"
                   >
                     {otpSending ? "Sending OTP..." : otpSent ? "Resend OTP" : "Send OTP"}
                   </button>
                 </div>
 
+                {otpChannelInfo && (
+                  <div className="flex flex-wrap gap-2 text-[11px]">
+                    <span
+                      className={`px-2.5 py-1 rounded-full font-semibold border ${
+                        otpChannelInfo.smsDelivered
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {otpChannelInfo.smsDelivered
+                        ? `✓ SMS Sent (${otpChannelInfo.phoneMasked})`
+                        : `⚠ SMS Failed: ${otpChannelInfo.smsError || "Retry available"}`}
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-full font-semibold border ${
+                        otpChannelInfo.emailDelivered
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {otpChannelInfo.emailDelivered
+                        ? `✓ Email Sent (${otpChannelInfo.emailMasked})`
+                        : `⚠ Email Failed: ${otpChannelInfo.emailError || "Retry available"}`}
+                    </span>
+                  </div>
+                )}
+
                 {otpSent && (
                   <div>
                     <label className="block text-[11px] font-bold text-slate-800 mb-1">
-                      Enter 6-Digit OTP Code
+                      Enter 6-Digit OTP Code (Valid for 10 mins)
                     </label>
                     <input
                       type="text"
@@ -4611,6 +4860,194 @@ export default function ThirdPartyPage() {
                 className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none disabled:opacity-50 shadow-xs transition-colors"
               >
                 {assignSubmitting ? "Activating..." : "Verify & Activate Driver"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CUSTOM DURATION DATE-RANGE POPUP MODAL */}
+      {/* ========================================================================= */}
+      {customDurationModalOpen && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-black text-slate-900">Select Custom Access Duration</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Choose the exact start and end dates for Optional Driver access.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomDurationModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer border-none bg-transparent"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                  From Date <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  value={customFromDate}
+                  min={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => {
+                    setCustomFromDate(e.target.value);
+                    setCustomDurationError("");
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-500 shadow-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                  To Date <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  value={customToDate}
+                  min={customFromDate || new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => {
+                    setCustomToDate(e.target.value);
+                    setCustomDurationError("");
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-500 shadow-xs"
+                />
+              </div>
+            </div>
+
+            {customFromDate && customToDate && new Date(customToDate) >= new Date(customFromDate) && (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between">
+                <span className="font-semibold">Total Selected Window:</span>
+                <span className="font-black text-emerald-700">
+                  {Math.max(1, Math.ceil((new Date(customToDate).getTime() - new Date(customFromDate).getTime()) / (1000 * 60 * 60 * 24)) + 1)} Day(s)
+                </span>
+              </div>
+            )}
+
+            {customDurationError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                {customDurationError}
+              </div>
+            )}
+
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setCustomDurationModalOpen(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCustomDuration}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs border-none cursor-pointer shadow-xs"
+              >
+                Confirm Dates
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* PERMANENT DRIVER NFC CARD OTP ACTIVATION MODAL */}
+      {/* ========================================================================= */}
+      {permOtpModalReq && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-black text-slate-900">Activate Permanent Driver NFC Card</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Driver: <strong>{permOtpModalReq.driverDetails.fullName}</strong> ({permOtpModalReq.requestReference})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPermOtpModalReq(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer border-none bg-transparent"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-xs text-slate-900 block">Policy Holder OTP (SMS + Email)</span>
+                  <span className="text-[11px] text-slate-500">
+                    Sent ONLY to your registered phone &amp; email
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSendPermActivationOtp}
+                  disabled={permOtpSending}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer border-none disabled:opacity-50"
+                >
+                  {permOtpSending ? "Sending..." : permOtpSent ? "Resend OTP" : "Send OTP"}
+                </button>
+              </div>
+
+              {permOtpChannelInfo && (
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  <span className={`px-2.5 py-1 rounded-full font-semibold border ${permOtpChannelInfo.smsDelivered ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-800 border-amber-200"}`}>
+                    {permOtpChannelInfo.smsDelivered ? `✓ SMS (${permOtpChannelInfo.phoneMasked})` : `⚠ SMS: ${permOtpChannelInfo.smsError || "Failed"}`}
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-full font-semibold border ${permOtpChannelInfo.emailDelivered ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-800 border-amber-200"}`}>
+                    {permOtpChannelInfo.emailDelivered ? `✓ Email (${permOtpChannelInfo.emailMasked})` : `⚠ Email: ${permOtpChannelInfo.emailError || "Failed"}`}
+                  </span>
+                </div>
+              )}
+
+              {permOtpSent && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                    Enter 6-Digit Security OTP
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={permOtpCode}
+                    onChange={(e) => setPermOtpCode(e.target.value.replace(/\D/g, ""))}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-center font-mono text-lg tracking-widest font-extrabold bg-white text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              )}
+            </div>
+
+            {permOtpError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                {permOtpError}
+              </div>
+            )}
+            {permOtpSuccess && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                {permOtpSuccess}
+              </div>
+            )}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setPermOtpModalReq(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPermActivation}
+                disabled={permOtpSubmitting || !permOtpSent || permOtpCode.length !== 6}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs border-none cursor-pointer disabled:opacity-50"
+              >
+                {permOtpSubmitting ? "Activating..." : "Verify & Activate NFC"}
               </button>
             </div>
           </div>

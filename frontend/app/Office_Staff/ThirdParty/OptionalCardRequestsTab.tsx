@@ -40,6 +40,7 @@ export interface NfcOrder {
     | "Request Submitted"
     | "Approved"
     | "Processing"
+    | "NFC Card Preparation"
     | "Ready for Collection"
     | "Collected"
     | "Rejected"
@@ -47,13 +48,27 @@ export interface NfcOrder {
     | "Paid"
     | "Fulfilled"
     | "Cancelled";
+  stageCode?: string;
   rejectionReason?: string;
   statusHistory?: Array<{
+    previousStatus?: string;
     status: string;
+    stageCode?: string;
     timestamp: string;
     updatedBy: string;
+    branchId?: string;
     note?: string;
   }>;
+  readySmsNotification?: {
+    status?: "not_sent" | "sent" | "delivered" | "failed";
+    sentAt?: string;
+    lastAttemptAt?: string;
+    attempts?: number;
+    recipientPhone?: string;
+    branchName?: string;
+    branchPhone?: string;
+    errorMessage?: string;
+  };
   branchReview?: {
     reviewedByStaffId?: string;
     reviewedByStaffName?: string;
@@ -144,47 +159,55 @@ const safeCurrency = (val?: number | null) => {
   return val.toLocaleString("en-LK");
 };
 
-// Request Issuance Lifecycle Stages
+// 6-Stage Request Issuance Lifecycle
 const LIFECYCLE_STEPS = [
   {
     key: "Request Submitted",
-    fullName: "Request Submitted",
-    shortName: "Submitted",
-    subLabel: "Order Placed",
+    fullName: "Order Placed",
+    shortName: "Placed",
+    subLabel: "Order Submitted",
     icon: File01Icon,
     stepNum: 1
   },
   {
     key: "Approved",
-    fullName: "Branch Approved",
-    shortName: "Approved",
-    subLabel: "Cards Generated",
+    fullName: "Received by Branch",
+    shortName: "Received",
+    subLabel: "Branch Verified",
     icon: Shield01Icon,
     stepNum: 2
   },
   {
     key: "Processing",
-    fullName: "NFC Encoding",
+    fullName: "Processing",
     shortName: "Processing",
-    subLabel: "Writing Tag Data",
-    icon: SmartPhone01Icon,
+    subLabel: "In Branch Queue",
+    icon: RefreshIcon,
     stepNum: 3
   },
   {
-    key: "Ready for Collection",
-    fullName: "Ready for Pickup",
-    shortName: "Ready",
-    subLabel: "At Branch Counter",
-    icon: Building01Icon,
+    key: "NFC Card Preparation",
+    fullName: "NFC Preparation",
+    shortName: "NFC Prep",
+    subLabel: "Encoding & Testing",
+    icon: SmartPhone01Icon,
     stepNum: 4
   },
   {
-    key: "Collected",
-    fullName: "Handed Over",
-    shortName: "Collected",
-    subLabel: "Cards Received",
-    icon: CheckmarkCircle01Icon,
+    key: "Ready for Collection",
+    fullName: "Ready for Collection",
+    shortName: "Ready",
+    subLabel: "SMS Sent • Counter",
+    icon: Building01Icon,
     stepNum: 5
+  },
+  {
+    key: "Collected",
+    fullName: "Collected",
+    shortName: "Collected",
+    subLabel: "Handed Over",
+    icon: CheckmarkCircle01Icon,
+    stepNum: 6
   }
 ];
 
@@ -193,9 +216,9 @@ const getStageGuidance = (order: NfcOrder) => {
     case "Request Submitted":
       return {
         icon: Shield01Icon,
-        badgeText: "Awaiting Staff Review",
-        title: "Stage 1: Awaiting Branch Staff Verification",
-        description: `Policyholder ${order.policyHolderName} placed an order for ${order.quantity} optional NFC card(s). Payment of LKR ${safeCurrency(order.totalAmount)} has been verified. Review policyholder details below and click 'Approve & Generate Cards' to produce cryptographic NFC credentials.`,
+        badgeText: "ORDER_PLACED",
+        title: "Stage 1: Order Placed — Awaiting Branch Receipt",
+        description: `Policyholder ${order.policyHolderName} placed an order for ${order.quantity} optional NFC card(s). Payment of LKR ${safeCurrency(order.totalAmount)} has been verified. Click 'Approve & Generate Cards' to generate inactive NFC credentials.`,
         actionHint: "Action: Approve Request",
         badgeColor: "bg-amber-50 text-amber-700 border-amber-200",
         containerColor: "bg-amber-50/70 border-amber-200/80 text-amber-950",
@@ -203,11 +226,11 @@ const getStageGuidance = (order: NfcOrder) => {
       };
     case "Approved":
       return {
-        icon: SmartPhone01Icon,
-        badgeText: "Credentials Ready",
-        title: "Stage 2: Approved • Ready for NFC Tag Encoding",
-        description: `Request approved and ${order.issuedCards?.length || order.quantity} secure card tokens are generated in the system. Connect your Android device running SANASA NFC Writer and click 'Start Physical NFC Preparation' to encode physical cards.`,
-        actionHint: "Action: Start NFC Preparation",
+        icon: Shield01Icon,
+        badgeText: "ORDER_RECEIVED_BY_BRANCH",
+        title: "Stage 2: Order Received by Branch • Credentials Generated (INACTIVE)",
+        description: `${order.issuedCards?.length || order.quantity} unique NFC card tokens have been generated in INACTIVE state. Advance to Processing or NFC Card Preparation to write physical tags.`,
+        actionHint: "Action: Start Processing",
         badgeColor: "bg-blue-50 text-blue-700 border-blue-200",
         containerColor: "bg-blue-50/70 border-blue-200/80 text-blue-950",
         iconColor: "bg-blue-100 text-blue-700"
@@ -215,21 +238,32 @@ const getStageGuidance = (order: NfcOrder) => {
     case "Processing":
       return {
         icon: RefreshIcon,
-        badgeText: "Tag Encoding Active",
-        title: "Stage 3: Physical NFC Tag Encoding In Progress",
-        description: `Physical cards are currently being encoded and verified via the SANASA NFC Writer phone. Once all physical tags are successfully written and verified, click 'Confirm Preparation & Mark Ready'.`,
-        actionHint: "Action: Mark Ready When Done",
+        badgeText: "PROCESSING",
+        title: "Stage 3: Processing Order",
+        description: `Order is in active branch processing. Move to NFC Card Preparation when encoding and testing physical cards via the SANASA NFC Writer app.`,
+        actionHint: "Action: Start NFC Preparation",
         badgeColor: "bg-indigo-50 text-indigo-700 border-indigo-200",
         containerColor: "bg-indigo-50/70 border-indigo-200/80 text-indigo-950",
         iconColor: "bg-indigo-100 text-indigo-700"
       };
+    case "NFC Card Preparation":
+      return {
+        icon: SmartPhone01Icon,
+        badgeText: "NFC_CARD_PREPARATION",
+        title: "Stage 4: Physical NFC Card Preparation & Testing",
+        description: `Encode and test all ${order.quantity} physical NFC cards with SANASA NFC Writer. Cards remain strictly INACTIVE until Policy Holder OTP activation. Click 'Mark Ready for Pickup' once testing is complete to trigger the Ready-for-Collection SMS.`,
+        actionHint: "Action: Mark Ready When Tested",
+        badgeColor: "bg-violet-50 text-violet-700 border-violet-200",
+        containerColor: "bg-violet-50/70 border-violet-200/80 text-violet-950",
+        iconColor: "bg-violet-100 text-violet-700"
+      };
     case "Ready for Collection":
       return {
         icon: Building01Icon,
-        badgeText: "Available at Counter",
-        title: `Stage 4: Cards Ready for Collection at ${order.branch} Branch Desk`,
-        description: `All ${order.quantity} physical NFC cards are encoded, verified, and placed safely at the branch counter. When the customer or authorized recipient visits, click 'Record Physical Handover' to finalize the issuance.`,
-        actionHint: "Action: Record Handover",
+        badgeText: "COMPLETED_READY_FOR_COLLECTION",
+        title: `Stage 5: Completed — Ready for Collection at ${order.branch} Branch`,
+        description: `All ${order.quantity} physical NFC cards are prepared, tested, and ready for pickup (cards remain INACTIVE until Policy Holder completes OTP activation). Record handover once collected.`,
+        actionHint: "Action: Confirm Handed Over",
         badgeColor: "bg-teal-50 text-teal-700 border-teal-200",
         containerColor: "bg-teal-50/70 border-teal-200/80 text-teal-950",
         iconColor: "bg-teal-100 text-teal-700"
@@ -237,10 +271,10 @@ const getStageGuidance = (order: NfcOrder) => {
     case "Collected":
       return {
         icon: CheckmarkCircle01Icon,
-        badgeText: "Lifecycle Complete",
-        title: "Stage 5: Cards Successfully Handed Over",
-        description: `Order fully fulfilled. Cards collected by ${order.collectionInfo?.collectedBy || order.policyHolderName}${order.collectionInfo?.collectedAt ? ` on ${safeFormatDateTime(order.collectionInfo.collectedAt)}` : ""}. All NFC credentials are live and active for the policyholder.`,
-        actionHint: "Fulfilled",
+        badgeText: "COLLECTED",
+        title: "Stage 6: Cards Collected by Policy Holder",
+        description: `Collected by ${order.collectionInfo?.collectedBy || order.policyHolderName}${order.collectionInfo?.collectedAt ? ` on ${safeFormatDateTime(order.collectionInfo.collectedAt)}` : ""}. Cards remain INACTIVE until the Policy Holder registers a driver and verifies SMS + Email OTP.`,
+        actionHint: "Collected",
         badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
         containerColor: "bg-emerald-50/70 border-emerald-200/80 text-emerald-950",
         iconColor: "bg-emerald-100 text-emerald-700"
@@ -642,6 +676,58 @@ export default function OptionalCardRequestsTab({
       fetchOrders(true);
     } catch (err: any) {
       showToast(err.message || "Failed to update order", "error");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // 3b. Move to Stage 4: NFC Card Preparation Handler
+  const handleNfcPreparation = async () => {
+    if (!selectedOrder || !staffInfo?._id) return;
+    setActionLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/nfc-card/branch/preparation/${selectedOrder._id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          staffId: staffInfo._id,
+          staffName: staffInfo.name || "Branch Staff",
+          branch,
+          notes: "Physical NFC card encoding and testing started"
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update to NFC Card Preparation");
+      showToast(`Order ${selectedOrder.orderNumber} moved to NFC Card Preparation.`, "success");
+      if (data.order) setSelectedOrder(data.order);
+      fetchOrders(true);
+    } catch (err: any) {
+      showToast(err.message || "Failed to update order", "error");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // 4b. Retry Failed Ready-for-Collection SMS (Strictly prevented if already sent)
+  const handleRetryReadySms = async () => {
+    if (!selectedOrder || !staffInfo?._id) return;
+    setActionLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/nfc-card/branch/retry-ready-sms/${selectedOrder._id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          staffName: staffInfo.name || "Branch Staff",
+          branch
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to retry Ready-for-Collection SMS");
+      showToast(data.message || "Ready-for-Collection SMS resent.", data.success ? "success" : "error");
+      if (data.order) setSelectedOrder(data.order);
+      fetchOrders(true);
+    } catch (err: any) {
+      showToast(err.message || "Failed to retry SMS", "error");
     } finally {
       setActionLoading(false);
     }
@@ -1390,7 +1476,7 @@ export default function OptionalCardRequestsTab({
                         </span>
                         {!isRejected && currentIdx >= 0 && (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#102A43]/10 text-[#102A43]">
-                            Stage {currentIdx + 1} of 5
+                            Stage {currentIdx + 1} of {LIFECYCLE_STEPS.length}
                           </span>
                         )}
                       </div>
@@ -1580,8 +1666,30 @@ export default function OptionalCardRequestsTab({
                               : "Branch Approved & NFC Encoding update automatically. Mark Ready for Pickup once physical cards are ready."}
                           </p>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {(selectedOrder.status === "Processing" || selectedOrder.status === "Approved") && (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {selectedOrder.status === "Approved" && (
+                            <button
+                              type="button"
+                              onClick={handleProcessing}
+                              disabled={actionLoading}
+                              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <HugeiconsIcon icon={RefreshIcon} className="w-3.5 h-3.5 shrink-0" />
+                              <span>Start Processing</span>
+                            </button>
+                          )}
+                          {(selectedOrder.status === "Approved" || selectedOrder.status === "Processing") && (
+                            <button
+                              type="button"
+                              onClick={handleNfcPreparation}
+                              disabled={actionLoading}
+                              className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <HugeiconsIcon icon={SmartPhone01Icon} className="w-3.5 h-3.5 shrink-0" />
+                              <span>NFC Card Preparation</span>
+                            </button>
+                          )}
+                          {(selectedOrder.status === "NFC Card Preparation" || selectedOrder.status === "Processing" || selectedOrder.status === "Approved") && (
                             <button
                               type="button"
                               onClick={handleReadyForCollection}
@@ -1607,6 +1715,43 @@ export default function OptionalCardRequestsTab({
                             </button>
                           )}
                         </div>
+                      </div>
+                    )}
+
+                    {/* Ready-for-Collection SMS Delivery Status & Safe Retry */}
+                    {(selectedOrder.status === "Ready for Collection" || selectedOrder.status === "Collected") && selectedOrder.readySmsNotification && (
+                      <div className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-slate-700">Collection SMS Status:</span>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                            selectedOrder.readySmsNotification.status === "sent" || selectedOrder.readySmsNotification.status === "delivered"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : selectedOrder.readySmsNotification.status === "failed"
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          }`}>
+                            {selectedOrder.readySmsNotification.status === "sent" || selectedOrder.readySmsNotification.status === "delivered"
+                              ? `✓ Sent to Policy Holder`
+                              : selectedOrder.readySmsNotification.status === "failed"
+                              ? `✕ Failed (${selectedOrder.readySmsNotification.errorMessage || "Gateway error"})`
+                              : "Not Sent"}
+                          </span>
+                          {selectedOrder.readySmsNotification.branchPhone && (
+                            <span className="text-[11px] text-slate-500">
+                              Branch Contact: <strong>{selectedOrder.readySmsNotification.branchPhone}</strong>
+                            </span>
+                          )}
+                        </div>
+                        {selectedOrder.readySmsNotification.status === "failed" && (
+                          <button
+                            type="button"
+                            onClick={handleRetryReadySms}
+                            disabled={actionLoading}
+                            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer border-none disabled:opacity-50 whitespace-nowrap"
+                          >
+                            Retry Collection SMS
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1679,7 +1824,7 @@ export default function OptionalCardRequestsTab({
               {/* Physical NFC Cards Preparation & URLs Section (moves to top until all cards are encoded, then returns here) */}
               {selectedOrder.issuedCards && selectedOrder.issuedCards.length > 0 && (() => {
                 const prioritizeGeneratedCards =
-                  (selectedOrder.status === "Approved" || selectedOrder.status === "Processing") &&
+                  (selectedOrder.status === "Approved" || selectedOrder.status === "Processing" || selectedOrder.status === "NFC Card Preparation") &&
                   !selectedOrder.issuedCards.every((c) => c.isPrepared);
                 return (
                 <div className={`border border-slate-200 rounded-xl p-5 bg-white shadow-2xs space-y-4 ${prioritizeGeneratedCards ? "order-first" : ""}`}>
