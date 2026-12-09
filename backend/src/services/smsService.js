@@ -3,6 +3,89 @@ dotenv.config({ override: true });
 
 import SmsLog from "../models/sms_log.model.js";
 import SmsSetting from "../models/sms_setting.model.js";
+import User from "../models/user.model.js";
+import Agent from "../models/agent.model.js";
+import OfficeStaff from "../models/office_staff.model.js";
+import Admin from "../models/admin.model.js";
+import { sendEmail, getBaseTemplate } from "../utils/email.js";
+
+// Events that already dispatch their own dedicated branded email (skip mirror to avoid duplicate emails)
+const SKIP_EMAIL_MIRROR_EVENTS = new Set([
+  "nfc_activation_otp",
+  "password_reset_otp",
+  "sms_verification_reply",
+  "test_sms"
+]);
+
+/**
+ * Automatically mirrors an outgoing SMS notification to the recipient's registered
+ * email address (looked up dynamically from User / Agent / OfficeStaff / Admin by phone).
+ * Runs non-blocking so email delivery succeeds even if the SMS gateway is offline.
+ */
+async function mirrorSmsToEmail({
+  normalizedPhone,
+  message,
+  eventType = "general",
+  recipientName = "",
+  recipientEmail = "",
+  skipEmailMirror = false
+}) {
+  try {
+    if (skipEmailMirror || SKIP_EMAIL_MIRROR_EVENTS.has(eventType)) return;
+
+    let targetEmail = (recipientEmail || "").trim();
+    let displayName = (recipientName || "").trim();
+
+    if (!targetEmail && normalizedPhone) {
+      // Match last 9 Sri Lankan digits (e.g. 771974163) against any stored phone format
+      const digits = normalizedPhone.replace(/\D/g, "");
+      const last9 = digits.slice(-9);
+      if (last9.length === 9) {
+        const phoneRegex = new RegExp(`${last9}$`);
+        const [u, a, s, adm] = await Promise.all([
+          User.findOne({ $or: [{ mobile: phoneRegex }, { phone: phoneRegex }] }).select("email firstName lastName fullName").lean(),
+          Agent.findOne({ $or: [{ mobile: phoneRegex }, { phone: phoneRegex }] }).select("email name").lean(),
+          OfficeStaff.findOne({ $or: [{ mobile: phoneRegex }, { hotline: phoneRegex }, { managerMobile: phoneRegex }] }).select("email name").lean(),
+          Admin.findOne({ mobile: phoneRegex }).select("email name").lean()
+        ]);
+        const matched = u || a || s || adm;
+        if (matched?.email) {
+          targetEmail = matched.email.trim();
+          if (!displayName) {
+            displayName = matched.fullName || matched.name || `${matched.firstName || ""} ${matched.lastName || ""}`.trim();
+          }
+        }
+      }
+    }
+
+    if (!targetEmail) return;
+
+    const cleanTitle = String(eventType || "notification")
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    const escapedHtml = String(message || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br/>");
+
+    const htmlBody = getBaseTemplate(
+      `SANASA Insurance — ${cleanTitle}`,
+      `
+        <h2>${cleanTitle}</h2>
+        ${displayName ? `<p>Dear <strong>${displayName}</strong>,</p>` : ""}
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #0284c7;border-radius:10px;padding:16px 18px;font-size:14px;line-height:1.65;color:#1e293b;margin:16px 0;">
+          ${escapedHtml}
+        </div>
+        <p style="font-size:12px;color:#64748b;">This notification was sent to both your registered mobile number and email address to ensure uninterrupted delivery.</p>
+      `
+    );
+
+    await sendEmail(targetEmail, `SANASA Insurance — ${cleanTitle}`, htmlBody, String(message || ""));
+  } catch (mirrorErr) {
+    console.warn(`[SMS->Email Mirror] Warning (${eventType}):`, mirrorErr.message);
+  }
+}
 
 const TEXTBEE_API_BASE = "https://api.textbee.dev/api/v1";
 const DEFAULT_TIMEOUT_MS = 12000;
@@ -149,6 +232,8 @@ export async function sendSms({
   categoryKey = "statusUpdates",
   recipientType = "PolicyHolder",
   recipientName = "",
+  recipientEmail = "",
+  skipEmailMirror = false,
   idempotencyKey = null
 }) {
   const apiKey = process.env.TEXTBEE_API_KEY;
@@ -201,6 +286,17 @@ export async function sendSms({
   } catch (dupErr) {
     console.warn("Idempotency lookup warning:", dupErr.message);
   }
+
+  // 3b. Fire non-blocking email mirror immediately so recipient receives the notification
+  // via BOTH SMS and Email (continues working even if the SMS gateway is temporarily offline)
+  mirrorSmsToEmail({
+    normalizedPhone,
+    message,
+    eventType,
+    recipientName,
+    recipientEmail,
+    skipEmailMirror
+  }).catch(() => {});
 
   // 4. Validate configuration presence
   if (!apiKey || !deviceId) {

@@ -1104,8 +1104,16 @@ router.post("/admins/password-requests/approve", async (req, res) => {
       emailError = sendErr.message;
     }
 
+    if (admin.mobile) {
+      try {
+        notifyPasswordResetOtp(admin.mobile, otp, admin.name || "Admin", "Admin");
+      } catch (smsErr) {
+        console.warn("Could not dispatch admin OTP SMS:", smsErr.message);
+      }
+    }
+
     res.json({
-      message: emailSent ? "Password request approved. OTP sent to admin email." : "Dev Mode: Request approved, OTP generated (email not sent).",
+      message: emailSent ? "Password request approved. OTP sent to admin email and mobile SMS." : "Dev Mode: Request approved, OTP generated (email not sent).",
       emailSent,
       emailError,
       devOtp: emailSent ? undefined : otp
