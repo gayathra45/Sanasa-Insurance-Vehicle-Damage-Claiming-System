@@ -261,8 +261,41 @@ router.post("/incoming", async (req, res) => {
 
     const payload = req.body || {};
 
-    // 2. Ensure this is an incoming SMS event (TextBee sends webhookEvent: "MESSAGE_RECEIVED")
+    // 2. Handle TextBee delivery status callbacks (MESSAGE_DELIVERED / MESSAGE_FAILED / MESSAGE_SENT)
     const webhookEvent = String(payload.webhookEvent || "").toUpperCase();
+    if (
+      webhookEvent === "MESSAGE_DELIVERED" ||
+      webhookEvent === "SMS_DELIVERED" ||
+      webhookEvent === "MESSAGE_FAILED" ||
+      webhookEvent === "SMS_FAILED" ||
+      webhookEvent === "MESSAGE_SENT" ||
+      webhookEvent === "SMS_SENT"
+    ) {
+      const batchId = String(payload.smsBatchId || payload.batchId || "").trim();
+      const rawRecipient = String(payload.recipient || payload.to || "").trim();
+      const normRec = rawRecipient ? normalizeSriLankanPhone(rawRecipient) : { isValid: false };
+
+      const filter = batchId
+        ? { smsBatchId: batchId }
+        : normRec.isValid
+        ? { recipientPhone: normRec.normalized, status: { $in: ["pending", "sent"] } }
+        : null;
+
+      if (filter) {
+        const isDelivered = webhookEvent.includes("DELIVERED");
+        const isFailed = webhookEvent.includes("FAILED");
+        const updateFields = isDelivered
+          ? { status: "delivered", deliveredAt: new Date() }
+          : isFailed
+          ? { status: "failed", errorMessage: String(payload.error || payload.reason || "Device/Carrier delivery failed") }
+          : { status: "sent" };
+
+        await SmsLog.findOneAndUpdate(filter, { $set: updateFields }, { sort: { createdAt: -1 } });
+      }
+      return res.status(200).json({ received: true, event: webhookEvent, synced: true });
+    }
+
+    // 2b. For incoming verification commands, only process MESSAGE_RECEIVED
     if (webhookEvent && webhookEvent !== "MESSAGE_RECEIVED") {
       return res.status(200).json({ received: true, ignored: true });
     }
