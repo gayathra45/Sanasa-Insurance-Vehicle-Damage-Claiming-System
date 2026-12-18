@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "scheduleTime": "02:00",
-  "retentionDays": 14,
-  "lastBackupAt": "2026-11-21T20:30:02.896Z",
+  "retentionDays": 7,
+  "lastBackupAt": "2026-12-09T03:51:09.176Z",
   "lastStatus": "Success",
   "lastError": null,
-  "lastFileSize": "0.06 MB",
-  "lastRecordsCount": 1340
+  "lastFileSize": "0.07 MB",
+  "lastRecordsCount": 1539
 }
